@@ -157,6 +157,11 @@ export const en = {
       "to save it to your history — everything you've created as a guest carries over.",
     unsupportedField: (type: string, label: string) =>
       `Unsupported field type "${type}" for "${label}".`,
+    authRequiredTitle: "Create a free account to generate",
+    authRequiredDescription:
+      "Sign up for free to run this tool, save your history, and tailor copy to your company profile.",
+    authRequiredSignUp: "Create free account",
+    authRequiredSignIn: "Sign in",
   },
 
   guestDraft: {
@@ -289,6 +294,7 @@ export const en = {
     enterEmailAndPassword: "Enter your email and password.",
     enterEmail: "Enter your email.",
     passwordTooShort: "Password must be at least 8 characters.",
+    tooManyAttempts: "Too many attempts. Please wait a few minutes and try again.",
     /** Supabase Auth's own messages, where a translation exists (catalog-style). */
     supabase: {} as Record<string, string>,
   },

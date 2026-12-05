@@ -53,13 +53,16 @@ const envSchema = z
     ANTHROPIC_API_KEY: optional(z.string()),
     DEFAULT_AI_PROVIDER: optional(z.enum(AI_PROVIDER_NAMES)),
     DEFAULT_AI_MODEL: optional(z.string()),
+    GUEST_GENERATION_ENABLED: optional(z.enum(["true", "false"])),
     GUEST_GENERATION_LIMIT: optional(positiveInt),
     MAX_GENERATIONS_PER_MINUTE: optional(positiveInt),
     GUEST_GENERATIONS_PER_IP_PER_DAY: optional(positiveInt),
     NEXT_PUBLIC_SENTRY_DSN: optional(url),
     POSTHOG_KEY: optional(z.string()),
     POSTHOG_HOST: optional(url),
-    // Payments (Phase 6): on when the secret key is set — see the check below.
+    // Payments (Phase 6): required in production unless BILLING_ENABLED=false.
+    BILLING_ENABLED: optional(z.enum(["true", "false"])),
+    STRIPE_AUTOMATIC_TAX: optional(z.enum(["true", "false"])),
     STRIPE_SECRET_KEY: optional(z.string()),
     STRIPE_WEBHOOK_SECRET: optional(z.string()),
     STRIPE_API_BASE: optional(url),
@@ -115,8 +118,25 @@ const envSchema = z
         message: "is required in production",
       });
     }
-    // Payments half set up would take money without ever hearing back.
-    if (env.STRIPE_SECRET_KEY && !env.STRIPE_WEBHOOK_SECRET) {
+    // In production, payments are required unless explicitly disabled via
+    // BILLING_ENABLED=false.
+    const billingRequiredInProd =
+      env.VERCEL_ENV === "production" && env.BILLING_ENABLED !== "false";
+    if (billingRequiredInProd && !env.STRIPE_SECRET_KEY) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["STRIPE_SECRET_KEY"],
+        message: "is required in production",
+      });
+    }
+    if (billingRequiredInProd && !env.STRIPE_WEBHOOK_SECRET) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["STRIPE_WEBHOOK_SECRET"],
+        message: "is required in production",
+      });
+    } else if (env.STRIPE_SECRET_KEY && !env.STRIPE_WEBHOOK_SECRET) {
+      // Payments half set up would take money without ever hearing back.
       ctx.addIssue({
         code: "custom",
         path: ["STRIPE_WEBHOOK_SECRET"],

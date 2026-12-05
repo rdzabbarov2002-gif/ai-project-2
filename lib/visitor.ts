@@ -24,8 +24,9 @@ const secret = () => process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 export function clientIp(headers: Headers) {
   return (
+    headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim() ||
+    headers.get("x-real-ip")?.trim() ||
     headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    headers.get("x-real-ip") ||
     ""
   );
 }

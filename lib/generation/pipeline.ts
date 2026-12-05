@@ -48,11 +48,20 @@ export async function runGeneration(
   ip: string,
 ): Promise<GenerateResult> {
   const userClient = await createUserClient();
-  const adminClient = createAdminClient();
 
-  // 1. Identify the caller — signed-in user, or guest session (created/
-  // refreshed here if needed; see identity.ts).
+  // 1. Identify the caller — signed-in user, or guest session (only when
+  // GUEST_GENERATION_ENABLED=true). Checked before creating the admin
+  // client or touching the database/AI provider.
   const userId = await signedInUserId(userClient);
+  if (!userId && process.env.GUEST_GENERATION_ENABLED !== "true") {
+    throw new GenerationError(
+      "auth_required",
+      401,
+      "Sign in or create a free account to generate content.",
+    );
+  }
+
+  const adminClient = createAdminClient();
   let identity: Identity;
   if (userId) {
     identity = { type: "user", userId };

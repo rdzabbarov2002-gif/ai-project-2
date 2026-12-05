@@ -1,12 +1,15 @@
 import { requireUser } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveUsageSummary } from "@/lib/limits/usageSummary";
-import { billingEnabled, TRIAL_DAYS } from "@/lib/billing/stripe";
+import { billingEnabled, stripe, TRIAL_DAYS } from "@/lib/billing/stripe";
+import { syncSubscription } from "@/lib/billing/sync";
 import {
   listPlanOptions,
   readPaidSubscriptions,
   type PaidSubscription,
 } from "@/lib/billing/plans";
+import { logger } from "@/lib/logger";
 import { UsageCard } from "@/components/usage/UsageCard";
 import { PlanComparison, type PlanActions } from "@/components/usage/PlanComparison";
 import { DeleteAccountForm } from "@/components/account/DeleteAccountForm";
@@ -18,7 +21,29 @@ import { INTL_LOCALE, type Locale } from "@/lib/i18n/config";
 import type { Messages } from "@/lib/i18n/messages";
 
 /** Statuses in which the person still has a subscription to manage. */
-const PAYING = ["active", "trialing", "past_due", "unpaid"];
+const PAYING = ["active", "trialing", "past_due", "unpaid", "paused"];
+
+/**
+ * Synchronously syncs the subscription created by a completed Stripe
+ * Checkout Session when the user lands back on `/settings/billing`, so
+ * the upgraded plan renders immediately even if the webhook hasn't
+ * arrived yet. Errors are logged and never crash the page.
+ */
+async function syncCheckoutSession(userId: string, sessionId: string) {
+  try {
+    const session = await stripe().checkout.sessions.retrieve(sessionId, {
+      expand: ["subscription"],
+    });
+    if (session.client_reference_id !== userId || !session.subscription) return;
+    const subscription =
+      typeof session.subscription === "string"
+        ? await stripe().subscriptions.retrieve(session.subscription)
+        : session.subscription;
+    await syncSubscription(createAdminClient(), subscription);
+  } catch (error) {
+    logger.error("billing: post-checkout sync failed", { error, sessionId });
+  }
+}
 
 /**
  * Billing & Plan (Stage 13; payments since Phase 6, docs/billing.md).
@@ -26,15 +51,22 @@ const PAYING = ["active", "trialing", "past_due", "unpaid"];
  * usageSummary.ts — the same read the Dashboard and tool page use); the
  * plan comparison and the paid subscription from lib/billing/plans.ts.
  * Buying goes to Stripe Checkout, everything after that — plan changes,
- * cards, cancelling, invoices — to Stripe's Customer Portal. The page
- * only shows what the webhook stored.
+ * cards, cancelling, invoices — to Stripe's Customer Portal.
  */
 export default async function BillingSettingsPage(props: {
-  searchParams: Promise<{ checkout?: string; billing?: string }>;
+  searchParams: Promise<{ checkout?: string; billing?: string; session_id?: string }>;
 }) {
   const searchParams = await props.searchParams;
   const user = await requireUser();
   const supabase = await createClient();
+
+  if (
+    searchParams.checkout === "success" &&
+    searchParams.session_id &&
+    billingEnabled()
+  ) {
+    await syncCheckoutSession(user.id, searchParams.session_id);
+  }
 
   const [locale, t] = await Promise.all([getLocale(), getMessages()]);
   const [summary, planOptions, paid] = await Promise.all([

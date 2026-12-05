@@ -1,10 +1,17 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { safeRedirectPath } from "@/lib/safe-redirect";
 import { getMessages } from "@/lib/i18n/server";
 import { authErrorMessage } from "@/lib/i18n/auth";
+import { emailSubject, ipSubject, isOverRateLimit } from "@/lib/limits/rateLimit";
+import { clientIp } from "@/lib/visitor";
+
+const LOGIN_IP_LIMIT = { max: 20, windowSeconds: 15 * 60 };
+const LOGIN_EMAIL_LIMIT = { max: 10, windowSeconds: 15 * 60 };
 
 export interface AuthFormState {
   error: string | null;
@@ -26,6 +33,19 @@ export async function signIn(
 
   if (!email || !password) {
     return { error: t.auth.enterEmailAndPassword, email };
+  }
+
+  const headerList = await headers();
+  const admin = createAdminClient();
+  if (
+    (await isOverRateLimit(
+      admin,
+      ipSubject("auth:login", clientIp(headerList)),
+      LOGIN_IP_LIMIT,
+    )) ||
+    (await isOverRateLimit(admin, emailSubject("auth:login", email), LOGIN_EMAIL_LIMIT))
+  ) {
+    return { error: t.auth.tooManyAttempts, email };
   }
 
   const supabase = await createClient();

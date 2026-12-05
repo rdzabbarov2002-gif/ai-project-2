@@ -62,6 +62,20 @@ export function ipSubject(scope: string, ip: string, now = new Date()): string {
 }
 
 /**
+ * The subject that limits auth attempts targeting one email address.
+ * Keyed HMAC of the normalized email so raw addresses are never written
+ * to `rate_limit_events`.
+ */
+export function emailSubject(scope: string, email: string): string {
+  const normalized = email.trim().toLowerCase();
+  const code = createHmac("sha256", process.env.SUPABASE_SERVICE_ROLE_KEY ?? "")
+    .update(normalized)
+    .digest("hex")
+    .slice(0, 32);
+  return `${scope}:email:${code}`;
+}
+
+/**
  * What one subscriber holds: an IPv4 address, or an IPv6 /64 — a home or
  * a phone gets a whole /64 and can use any address in it, so limiting a
  * single IPv6 address would limit nothing.

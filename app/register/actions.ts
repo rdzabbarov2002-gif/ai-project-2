@@ -2,12 +2,17 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getSiteUrl } from "@/lib/site-url";
 import { headers } from "next/headers";
 import { track } from "@/lib/analytics";
-import { visitorIdFrom } from "@/lib/visitor";
+import { clientIp, visitorIdFrom } from "@/lib/visitor";
 import { getMessages } from "@/lib/i18n/server";
 import { authErrorMessage } from "@/lib/i18n/auth";
+import { emailSubject, ipSubject, isOverRateLimit } from "@/lib/limits/rateLimit";
+
+const REGISTER_IP_LIMIT = { max: 10, windowSeconds: 60 * 60 };
+const REGISTER_EMAIL_LIMIT = { max: 5, windowSeconds: 60 * 60 };
 
 export interface AuthFormState {
   error: string | null;
@@ -30,6 +35,23 @@ export async function signUp(
     return { error: t.auth.passwordTooShort, email };
   }
 
+  const headerList = await headers();
+  const admin = createAdminClient();
+  if (
+    (await isOverRateLimit(
+      admin,
+      ipSubject("auth:register", clientIp(headerList)),
+      REGISTER_IP_LIMIT,
+    )) ||
+    (await isOverRateLimit(
+      admin,
+      emailSubject("auth:register", email),
+      REGISTER_EMAIL_LIMIT,
+    ))
+  ) {
+    return { error: t.auth.tooManyAttempts, email };
+  }
+
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email,
@@ -45,7 +67,7 @@ export async function signUp(
     await track("signed_up", data.user.id);
     // Today's visits from this browser (lib/visitor.ts) become this
     // account's: the funnel's visit → sign-up step.
-    const visitor = await visitorIdFrom(await headers());
+    const visitor = await visitorIdFrom(headerList);
     if (visitor) await track("$create_alias", data.user.id, { alias: visitor });
   }
 

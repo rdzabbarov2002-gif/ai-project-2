@@ -158,6 +158,11 @@ export const ru: Messages = {
       "и результат попадёт в историю — всё созданное в гостевом режиме сохранится.",
     unsupportedField: (type: string, label: string) =>
       `Неподдерживаемый тип поля «${type}» у «${label}».`,
+    authRequiredTitle: "Создайте бесплатный аккаунт для генерации",
+    authRequiredDescription:
+      "Зарегистрируйтесь бесплатно, чтобы запускать инструмент, сохранять историю и настроить профиль компании.",
+    authRequiredSignUp: "Создать аккаунт",
+    authRequiredSignIn: "Войти",
   },
 
   guestDraft: {
@@ -293,6 +298,8 @@ export const ru: Messages = {
     enterEmailAndPassword: "Введите email и пароль.",
     enterEmail: "Введите email.",
     passwordTooShort: "Пароль должен быть не короче 8 символов.",
+    tooManyAttempts:
+      "Слишком много попыток. Подождите несколько минут и попробуйте снова.",
     supabase: {
       "Invalid login credentials": "Неверный email или пароль.",
       "Email not confirmed": "Email не подтверждён — откройте ссылку из письма.",
@@ -440,6 +447,7 @@ export const ru: Messages = {
   },
 
   generateErrors: {
+    auth_required: "Войдите или создайте бесплатный аккаунт, чтобы генерировать контент.",
     unauthorized: "Войдите или обновите страницу и попробуйте снова.",
     rate_limited: "Вы создаёте очень быстро — подождите немного и попробуйте снова.",
     tool_unavailable: "Этот инструмент недоступен.",

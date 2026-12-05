@@ -43,7 +43,7 @@ describe("checkEnv", () => {
     ).toEqual([]);
   });
 
-  it("wants a support address, who runs the service, its address and the cron secret in production only", () => {
+  it("wants a support address, who runs the service, its address, cron secret and Stripe keys in production only", () => {
     expect(checkEnv({ ...valid, VERCEL_ENV: "production" })).toEqual([
       "NEXT_PUBLIC_SUPPORT_EMAIL: is required in production",
       "LEGAL_OPERATOR: is required in production",
@@ -52,11 +52,15 @@ describe("checkEnv", () => {
       "NEXT_PUBLIC_SITE_URL: is required in production",
       "CRON_SECRET: is required in production",
       "OPENAI_API_KEY: is required in production",
+      "STRIPE_SECRET_KEY: is required in production",
+      "STRIPE_WEBHOOK_SECRET: is required in production",
     ]);
     const launched = {
       ...valid,
       VERCEL_ENV: "production",
       OPENAI_API_KEY: "sk-proj-secret",
+      STRIPE_SECRET_KEY: "sk_live_secret",
+      STRIPE_WEBHOOK_SECRET: "whsec_secret",
       NEXT_PUBLIC_SUPPORT_EMAIL: "help@app.example",
       LEGAL_OPERATOR: "Example Ltd, 1 Main St, Dublin",
       LEGAL_COUNTRY: "Ireland",
@@ -71,10 +75,49 @@ describe("checkEnv", () => {
     ]);
   });
 
+  it("allows omitting Stripe keys in production when BILLING_ENABLED is false and validates boolean flags", () => {
+    const launchedNoStripe = {
+      ...valid,
+      VERCEL_ENV: "production",
+      OPENAI_API_KEY: "sk-proj-secret",
+      NEXT_PUBLIC_SUPPORT_EMAIL: "help@app.example",
+      LEGAL_OPERATOR: "Example Ltd, 1 Main St, Dublin",
+      LEGAL_COUNTRY: "Ireland",
+      EMAIL_PROVIDER: "Resend",
+      NEXT_PUBLIC_SITE_URL: "https://app.example",
+      CRON_SECRET: "cron-secret",
+    };
+    expect(checkEnv(launchedNoStripe)).toEqual([
+      "STRIPE_SECRET_KEY: is required in production",
+      "STRIPE_WEBHOOK_SECRET: is required in production",
+    ]);
+    expect(checkEnv({ ...launchedNoStripe, BILLING_ENABLED: "false" })).toEqual([]);
+    expect(
+      checkEnv({
+        ...valid,
+        BILLING_ENABLED: "true",
+        STRIPE_AUTOMATIC_TAX: "false",
+        GUEST_GENERATION_ENABLED: "true",
+      }),
+    ).toEqual([]);
+    const invalidFlags = checkEnv({
+      ...valid,
+      BILLING_ENABLED: "yes",
+      STRIPE_AUTOMATIC_TAX: "1",
+      GUEST_GENERATION_ENABLED: "on",
+    });
+    expect(invalidFlags).toHaveLength(3);
+    expect(invalidFlags[0]).toMatch(/^GUEST_GENERATION_ENABLED: /);
+    expect(invalidFlags[1]).toMatch(/^BILLING_ENABLED: /);
+    expect(invalidFlags[2]).toMatch(/^STRIPE_AUTOMATIC_TAX: /);
+  });
+
   it("wants the key of the provider that generates in production, and only there", () => {
     const launched = {
       ...valid,
       VERCEL_ENV: "production",
+      STRIPE_SECRET_KEY: "sk_live_secret",
+      STRIPE_WEBHOOK_SECRET: "whsec_secret",
       NEXT_PUBLIC_SUPPORT_EMAIL: "help@app.example",
       LEGAL_OPERATOR: "Example Ltd, 1 Main St, Dublin",
       LEGAL_COUNTRY: "Ireland",

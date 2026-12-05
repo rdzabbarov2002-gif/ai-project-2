@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useGuestSession } from "@/lib/guest-session/context";
-import { Button } from "@/components/ui/Button";
+import { Button, buttonClasses } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { CopyButton } from "@/components/ui/CopyButton";
 import { Skeleton } from "@/components/ui/Skeleton";
@@ -27,6 +27,10 @@ export interface ToolRunnerProps {
    *  changes what's *shown* — the sign-up prompts below — never what the
    *  request does; /api/generate resolves identity on its own. */
   isGuest?: boolean;
+  /** Whether anonymous guest generation is enabled on this deployment. */
+  guestGenerationAllowed?: boolean;
+  /** Path to return to after signing in / registering (used in `?next=`). */
+  returnPath?: string;
   /** The guest allowance (config/settings.ts), for the up-front hint. */
   guestGenerationLimit?: number;
   /** Stage 13: a previous generation's saved inputs ("Use these inputs
@@ -68,6 +72,7 @@ const ERROR_ACTIONS: Record<string, { href: string; label: keyof Messages["runne
   // Signed out since the page rendered (session expired) — no guest token
   // was sent, so the API has no identity to use.
   unauthorized: { href: "/login", label: "signInAgain" },
+  auth_required: { href: "/login", label: "authRequiredSignIn" },
   usage_limit_reached: { href: "/settings/billing", label: "seePlansAndLimits" },
   template_not_in_plan: { href: "/settings/billing", label: "viewPlans" },
   tool_not_in_plan: { href: "/settings/billing", label: "viewPlans" },
@@ -78,11 +83,15 @@ export function ToolRunner({
   templateSlug,
   schema,
   isGuest = false,
+  guestGenerationAllowed = false,
+  returnPath,
   guestGenerationLimit,
   initialValues,
 }: ToolRunnerProps) {
   const t = useMessages();
   const { session, ensureSession } = useGuestSession();
+  const guestAuthRequired = isGuest && !guestGenerationAllowed;
+  const nextQuery = returnPath ? `?next=${encodeURIComponent(returnPath)}` : "";
   const [values, setValues] = useState<Record<string, unknown>>(() => ({
     ...buildInitialValues(schema),
     ...Object.fromEntries(
@@ -112,6 +121,7 @@ export function ToolRunner({
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
+    if (guestAuthRequired) return;
     void generate();
   }
 
@@ -200,14 +210,19 @@ export function ToolRunner({
         {submitError && (
           <div className="space-y-1 text-sm">
             <p className="text-danger">{submitError.message}</p>
-            {ERROR_ACTIONS[submitError.code] && !isGuest && (
-              <Link
-                href={ERROR_ACTIONS[submitError.code]!.href}
-                className="text-accent hover:underline"
-              >
-                {t.runner[ERROR_ACTIONS[submitError.code]!.label] as string}
-              </Link>
-            )}
+            {ERROR_ACTIONS[submitError.code] &&
+              (!isGuest || submitError.code === "auth_required") && (
+                <Link
+                  href={
+                    submitError.code === "auth_required"
+                      ? `/login${nextQuery}`
+                      : ERROR_ACTIONS[submitError.code]!.href
+                  }
+                  className="text-accent hover:underline"
+                >
+                  {t.runner[ERROR_ACTIONS[submitError.code]!.label] as string}
+                </Link>
+              )}
             {submitError.code === "guest_limit_reached" && (
               <button
                 type="button"
@@ -220,18 +235,39 @@ export function ToolRunner({
           </div>
         )}
 
-        <Button type="submit" disabled={submitting}>
-          {submitting ? t.runner.generating : t.runner.generateWith(tool.name)}
-        </Button>
+        {guestAuthRequired ? (
+          <Card className="space-y-3 bg-accent-subtle/60">
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-ink-950">
+                {t.runner.authRequiredTitle}
+              </p>
+              <p className="text-sm text-ink-600">{t.runner.authRequiredDescription}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Link href={`/register${nextQuery}`} className={buttonClasses("primary")}>
+                {t.runner.authRequiredSignUp}
+              </Link>
+              <Link href={`/login${nextQuery}`} className={buttonClasses("secondary")}>
+                {t.runner.authRequiredSignIn}
+              </Link>
+            </div>
+          </Card>
+        ) : (
+          <>
+            <Button type="submit" disabled={submitting}>
+              {submitting ? t.runner.generating : t.runner.generateWith(tool.name)}
+            </Button>
 
-        {isGuest && guestGenerationLimit !== undefined && (
-          <p className="text-xs text-ink-600">
-            {t.runner.guestHintBefore(guestGenerationLimit)}{" "}
-            <Link href="/register" className="text-accent underline">
-              {t.runner.guestHintLink}
-            </Link>{" "}
-            {t.runner.guestHintAfter}
-          </p>
+            {isGuest && guestGenerationLimit !== undefined && (
+              <p className="text-xs text-ink-600">
+                {t.runner.guestHintBefore(guestGenerationLimit)}{" "}
+                <Link href={`/register${nextQuery}`} className="text-accent underline">
+                  {t.runner.guestHintLink}
+                </Link>{" "}
+                {t.runner.guestHintAfter}
+              </p>
+            )}
+          </>
         )}
       </form>
 

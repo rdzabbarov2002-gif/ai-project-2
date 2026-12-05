@@ -1,9 +1,16 @@
 "use server";
 
+import { headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { getSiteUrl } from "@/lib/site-url";
 import { getMessages } from "@/lib/i18n/server";
 import { authErrorMessage } from "@/lib/i18n/auth";
+import { emailSubject, ipSubject, isOverRateLimit } from "@/lib/limits/rateLimit";
+import { clientIp } from "@/lib/visitor";
+
+const RESET_IP_LIMIT = { max: 10, windowSeconds: 60 * 60 };
+const RESET_EMAIL_LIMIT = { max: 5, windowSeconds: 60 * 60 };
 
 export interface ResetRequestState {
   error: string | null;
@@ -27,6 +34,19 @@ export async function requestPasswordReset(
 
   if (!email) {
     return { error: t.auth.enterEmail, sent: false };
+  }
+
+  const headerList = await headers();
+  const admin = createAdminClient();
+  if (
+    (await isOverRateLimit(
+      admin,
+      ipSubject("auth:reset", clientIp(headerList)),
+      RESET_IP_LIMIT,
+    )) ||
+    (await isOverRateLimit(admin, emailSubject("auth:reset", email), RESET_EMAIL_LIMIT))
+  ) {
+    return { error: t.auth.tooManyAttempts, sent: false, email };
   }
 
   const supabase = await createClient();

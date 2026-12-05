@@ -12,7 +12,13 @@ import type { PlanLimits } from "@/lib/generation/plan";
  * tests run (e2e/mock-stripe.mjs); it is never set in a deployment.
  */
 export function billingEnabled(): boolean {
-  return Boolean(process.env.STRIPE_SECRET_KEY);
+  return (
+    process.env.BILLING_ENABLED !== "false" && Boolean(process.env.STRIPE_SECRET_KEY)
+  );
+}
+
+export function automaticTaxEnabled(): boolean {
+  return process.env.STRIPE_AUTOMATIC_TAX === "true";
 }
 
 let client: Stripe | undefined;

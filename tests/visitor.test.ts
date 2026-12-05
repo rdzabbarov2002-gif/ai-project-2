@@ -40,11 +40,28 @@ describe("visitor ID", () => {
     expect(id).not.toContain("203");
   });
 
-  it("takes the client's address from the proxy headers", () => {
+  it("takes the client's address from proxy headers in priority order", () => {
+    expect(
+      clientIp(
+        new Headers({
+          "x-vercel-forwarded-for": "192.0.2.9, 10.0.0.1",
+          "x-real-ip": "198.51.100.2",
+          "x-forwarded-for": "203.0.113.7, 10.0.0.1",
+        }),
+      ),
+    ).toBe("192.0.2.9");
+    expect(
+      clientIp(
+        new Headers({
+          "x-real-ip": "198.51.100.2",
+          "x-forwarded-for": "203.0.113.7, 10.0.0.1",
+        }),
+      ),
+    ).toBe("198.51.100.2");
     expect(clientIp(new Headers({ "x-forwarded-for": "203.0.113.7, 10.0.0.1" }))).toBe(
       "203.0.113.7",
     );
-    expect(clientIp(new Headers({ "x-real-ip": "198.51.100.2" }))).toBe("198.51.100.2");
+    expect(clientIp(new Headers())).toBe("");
   });
 });
 

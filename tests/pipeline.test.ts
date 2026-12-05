@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fakeSupabase,
   type FakeResult,
@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
   userClient: null as unknown,
   adminClient: null as unknown,
+  createAdminClient: vi.fn(),
   rpc: vi.fn(),
   generate: vi.fn(),
   track: vi.fn(async () => {}),
@@ -23,7 +24,10 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => Object.assign(state.adminClient as object, { rpc: state.rpc }),
+  createAdminClient: () => {
+    state.createAdminClient();
+    return Object.assign(state.adminClient as object, { rpc: state.rpc });
+  },
 }));
 
 vi.mock("@/lib/ai-provider", async (importOriginal) => {
@@ -111,6 +115,13 @@ function setupSupabase(
   });
 
   const adminDb = fakeSupabase({
+    guest_sessions: () => ({
+      data: {
+        id: "guest-1",
+        generations_used: 0,
+        company_profile_draft: null,
+      },
+    }),
     usage_counters: () => ({ data: { generations_count: 1 } }),
     generations: () => ({ data: { id: "gen-1" } }),
   });
@@ -123,6 +134,7 @@ function setupSupabase(
 describe("runGeneration security controls", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("GUEST_GENERATION_ENABLED", "");
     state.user = { id: "user-1" };
     state.rpc.mockResolvedValue({ data: true, error: null });
     state.generate.mockResolvedValue({
@@ -131,6 +143,10 @@ describe("runGeneration security controls", () => {
       provider: "openai",
       model: "gpt-6.1-terra",
     });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("uses the tool's default template when templateSlug is omitted, strips unknown keys, and isolates company context", async () => {
@@ -223,5 +239,49 @@ describe("runGeneration security controls", () => {
       httpStatus: 400,
     });
     expect(state.generate).not.toHaveBeenCalled();
+  });
+
+  it("rejects unauthenticated guests with 401 auth_required before DB or AI calls when GUEST_GENERATION_ENABLED is disabled", async () => {
+    state.user = null;
+    const { userQueries } = setupSupabase();
+
+    await expect(
+      runGeneration(
+        {
+          toolSlug: "ad-generator",
+          guestSessionToken: "guest-token-1234567890",
+          inputParams: { platform: "Facebook", productOrService: "Coffee beans" },
+        },
+        "203.0.113.10",
+      ),
+    ).rejects.toMatchObject({
+      name: "GenerationError",
+      code: "auth_required",
+      httpStatus: 401,
+    });
+
+    expect(state.createAdminClient).not.toHaveBeenCalled();
+    expect(userQueries).toHaveLength(0);
+    expect(state.generate).not.toHaveBeenCalled();
+  });
+
+  it("allows guest generation when GUEST_GENERATION_ENABLED is true", async () => {
+    vi.stubEnv("GUEST_GENERATION_ENABLED", "true");
+    state.user = null;
+    setupSupabase();
+
+    const result = await runGeneration(
+      {
+        toolSlug: "ad-generator",
+        guestSessionToken: "guest-token-1234567890",
+        inputParams: { platform: "Facebook", productOrService: "Coffee beans" },
+      },
+      "203.0.113.10",
+    );
+
+    expect(result.output).toBe("Fresh coffee ad copy");
+    expect(result.guestSessionToken).toBe("guest-token-1234567890");
+    expect(state.createAdminClient).toHaveBeenCalledTimes(1);
+    expect(state.generate).toHaveBeenCalledTimes(1);
   });
 });

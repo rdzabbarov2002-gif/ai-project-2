@@ -104,6 +104,12 @@ export default async function ToolPage(props: {
   );
   const templateName = template ? localizeText(template.name, locale) : null;
   const isGuest = !user;
+  const guestGenerationAllowed = process.env.GUEST_GENERATION_ENABLED === "true";
+  const returnQuery = new URLSearchParams();
+  if (searchParams.template) returnQuery.set("template", searchParams.template);
+  const returnPath = returnQuery.size
+    ? `/tools/${tool.slug}?${returnQuery.toString()}`
+    : `/tools/${tool.slug}`;
 
   const fromId =
     searchParams.from && UUID.test(searchParams.from) ? searchParams.from : null;
@@ -166,7 +172,7 @@ export default async function ToolPage(props: {
         </div>
       ) : (
         <>
-          {isGuest && (
+          {isGuest && guestGenerationAllowed && (
             <div className="max-w-2xl">
               <GuestProfileDraftCard />
             </div>
@@ -176,6 +182,8 @@ export default async function ToolPage(props: {
             templateSlug={template?.slug}
             schema={schema}
             isGuest={isGuest}
+            guestGenerationAllowed={guestGenerationAllowed}
+            returnPath={returnPath}
             guestGenerationLimit={appSettings.guestGenerationLimit}
             initialValues={previous ?? undefined}
           />

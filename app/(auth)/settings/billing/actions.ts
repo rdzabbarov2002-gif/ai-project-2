@@ -1,12 +1,14 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import Stripe from "stripe";
 import { getMessages } from "@/lib/i18n/server";
 import type { User } from "@supabase/supabase-js";
 import { requireUser } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
+  automaticTaxEnabled,
   billingEnabled,
   CHECKOUT_PRICE,
   stripe,
@@ -24,6 +26,22 @@ export interface DeleteAccountState {
 /** Where a payment step that couldn't start sends the person back to. */
 const UNAVAILABLE = "/settings/billing?billing=unavailable";
 
+/** Subscription statuses that should open the Billing Portal instead of a new Checkout. */
+const BLOCKING_SUBSCRIPTION_STATUSES = [
+  "active",
+  "trialing",
+  "past_due",
+  "unpaid",
+  "paused",
+];
+
+function isStripeCustomerMissing(error: unknown): boolean {
+  return (
+    error instanceof Stripe.errors.StripeInvalidRequestError &&
+    error.code === "resource_missing"
+  );
+}
+
 /**
  * Deletes the signed-in user's account and everything it owns (GDPR
  * right to erasure). Removing the Auth user cascades through the foreign
@@ -34,8 +52,9 @@ const UNAVAILABLE = "/settings/billing?billing=unavailable";
  *
  * A paying customer is deleted in Stripe first, which ends their
  * subscription there at once: otherwise Stripe would go on charging a
- * card for an account that no longer exists. If that fails, the account
- * stays.
+ * card for an account that no longer exists. If the Stripe customer is
+ * already gone (`resource_missing`), account deletion proceeds normally;
+ * for any other Stripe error, the account stays.
  */
 export async function deleteAccount(): Promise<DeleteAccountState> {
   const user = await requireUser();
@@ -51,8 +70,14 @@ export async function deleteAccount(): Promise<DeleteAccountState> {
     try {
       await stripe().customers.del(customer.stripe_customer_id);
     } catch (error) {
-      logger.error("account: Stripe customer not deleted", { error });
-      return { error: t.billing.cancelFailed };
+      if (isStripeCustomerMissing(error)) {
+        logger.warn("account: Stripe customer already missing, continuing deletion", {
+          customer: customer.stripe_customer_id,
+        });
+      } else {
+        logger.error("account: Stripe customer not deleted", { error });
+        return { error: t.billing.cancelFailed };
+      }
     }
   }
 
@@ -72,10 +97,12 @@ export async function deleteAccount(): Promise<DeleteAccountState> {
 
 /**
  * Sends the user to Stripe Checkout for a paid plan (Phase 6,
- * docs/billing.md). The subscription it creates reaches our database only
- * through the webhook. A first subscription starts with a free trial;
- * Stripe Tax adds the tax for the customer's address. Someone who already
- * pays goes to the Customer Portal instead of into a second subscription.
+ * docs/billing.md). The subscription it creates reaches our database via
+ * the webhook (and post-checkout sync on return). A first subscription
+ * starts with a free trial; Stripe Tax is enabled only when
+ * STRIPE_AUTOMATIC_TAX=true. Someone who already has a live/paused
+ * subscription goes to the Customer Portal instead of into a second
+ * subscription.
  */
 export async function startCheckout(formData: FormData): Promise<void> {
   const user = await requireUser();
@@ -89,41 +116,59 @@ export async function startCheckout(formData: FormData): Promise<void> {
     .select("status")
     .eq("user_id", user.id)
     .not("provider_ref", "is", null);
-  if (
-    subscriptions?.some((row) =>
-      ["active", "trialing", "past_due", "unpaid"].includes(row.status),
-    )
-  ) {
+  if (subscriptions?.some((row) => BLOCKING_SUBSCRIPTION_STATUSES.includes(row.status))) {
     return openBillingPortal();
   }
 
-  let url: string | null;
+  let url: string | null = null;
+  let hasExistingSubscription = false;
   try {
-    const [price] = (
-      await stripe().prices.list({ lookup_keys: [lookupKey], active: true, limit: 1 })
-    ).data;
-    if (!price) throw new Error(`No active Stripe price with lookup key ${lookupKey}`);
-    const origin = await getSiteUrl();
-    const session = await stripe().checkout.sessions.create({
-      mode: "subscription",
-      customer: await customerFor(user),
-      client_reference_id: user.id,
-      line_items: [{ price: price.id, quantity: 1 }],
-      subscription_data: {
-        metadata: { user_id: user.id },
-        // One free trial per person: none after any earlier subscription.
-        ...(subscriptions?.length ? {} : { trial_period_days: TRIAL_DAYS }),
-      },
-      automatic_tax: { enabled: true },
-      customer_update: { address: "auto", name: "auto" },
-      success_url: `${origin}/settings/billing?checkout=success`,
-      cancel_url: `${origin}/settings/billing`,
+    const customerId = await customerFor(user);
+    const stripeSubscriptions = await stripe().subscriptions.list({
+      customer: customerId,
+      status: "all",
+      limit: 10,
     });
-    url = session.url;
+    if (
+      stripeSubscriptions.data.some((sub) =>
+        BLOCKING_SUBSCRIPTION_STATUSES.includes(sub.status),
+      )
+    ) {
+      hasExistingSubscription = true;
+    } else {
+      const [price] = (
+        await stripe().prices.list({ lookup_keys: [lookupKey], active: true, limit: 1 })
+      ).data;
+      if (!price) throw new Error(`No active Stripe price with lookup key ${lookupKey}`);
+      const origin = await getSiteUrl();
+      const idempotencyBucket = Math.floor(Date.now() / 60_000);
+      const session = await stripe().checkout.sessions.create(
+        {
+          mode: "subscription",
+          customer: customerId,
+          client_reference_id: user.id,
+          line_items: [{ price: price.id, quantity: 1 }],
+          subscription_data: {
+            metadata: { user_id: user.id },
+            // One free trial per person: none after any earlier subscription.
+            ...(subscriptions?.length || stripeSubscriptions.data.length
+              ? {}
+              : { trial_period_days: TRIAL_DAYS }),
+          },
+          ...(automaticTaxEnabled() ? { automatic_tax: { enabled: true } } : {}),
+          customer_update: { address: "auto", name: "auto" },
+          success_url: `${origin}/settings/billing?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+          cancel_url: `${origin}/settings/billing`,
+        },
+        { idempotencyKey: `checkout-${user.id}-${plan}-${idempotencyBucket}` },
+      );
+      url = session.url;
+    }
   } catch (error) {
     logger.error("billing: checkout not started", { error });
     url = null;
   }
+  if (hasExistingSubscription) return openBillingPortal();
   redirect(url ?? UNAVAILABLE);
 }
 
