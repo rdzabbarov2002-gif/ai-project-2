@@ -19,7 +19,7 @@
     "test:load": "node scripts/load-smoke.mjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.127.0",
+    "@anthropic-ai/sdk": "^1.16.0",
     "@fontsource-variable/manrope": "^5.3.0",
     "@sentry/nextjs": "^11.0.0",
     "@supabase/ssr": "^0.12.7",
