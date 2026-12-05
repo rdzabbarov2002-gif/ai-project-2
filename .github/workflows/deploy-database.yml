@@ -31,7 +31,7 @@ jobs:
     env:
       DB_URL: ${{ secrets.STAGING_SUPABASE_DB_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Is staging set up?
         id: secret
