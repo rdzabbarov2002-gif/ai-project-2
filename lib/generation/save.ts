@@ -1,15 +1,15 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/supabase/database.types";
+import type { Database, TablesInsert } from "@/lib/supabase/database.types";
 import type { Identity } from "./identity";
 import type { UsagePeriod } from "./period";
 import type { AIGenerateResult } from "@/lib/ai-provider";
 import type { ResolvedTool, ResolvedTemplate } from "./catalog";
+import { GenerationError } from "./errors";
+import { logger } from "@/lib/logger";
 
 export interface SaveGenerationParams {
-  /** Request-scoped, RLS-enforced client — used for signed-in writes. */
-  userClient: SupabaseClient<Database>;
-  /** Service-role client — used only for guest writes (see lib/supabase/admin.ts). */
+  /** Service-role client (see lib/supabase/admin.ts). */
   adminClient: SupabaseClient<Database>;
   identity: Identity;
   tool: ResolvedTool;
@@ -17,6 +17,8 @@ export interface SaveGenerationParams {
   companyProfileId: string | null;
   inputParams: Record<string, unknown>;
   result: AIGenerateResult;
+  /** How long the AI call took — with the token counts, what pricing is set from. */
+  durationMs: number;
 }
 
 export interface SaveGenerationOutcome {
@@ -24,14 +26,74 @@ export interface SaveGenerationOutcome {
   saved: boolean;
 }
 
+export interface ClaimSlotResult {
+  allowed: boolean;
+  remaining: number | "unlimited";
+}
+
 /**
- * Signed-in writes go through `userClient` (the caller's own session,
- * RLS-scoped to `auth.uid() = user_id` per migration 0008) rather than the
- * admin client — see the Stage 3 audit's rationale for why `generations`
- * carries an authenticated INSERT policy at all: it's what lets this stay
- * defense-in-depth even from trusted server code. Guest writes have no
- * `auth.uid()` to scope to, so they're the one case that has to use the
- * admin client.
+ * Atomically reserves one monthly generation slot in `usage_counters`
+ * BEFORE calling the AI provider (migration 0028). Returns `{ allowed: false }`
+ * when the period's `generations_count` has already reached `limit`.
+ */
+export async function claimGenerationSlot(
+  adminClient: SupabaseClient<Database>,
+  userId: string,
+  period: UsagePeriod,
+  limit: number | null,
+): Promise<ClaimSlotResult> {
+  const { data: newCount, error } = await adminClient.rpc("claim_generation_slot", {
+    p_user_id: userId,
+    p_period_start: period.start,
+    p_period_end: period.end,
+    ...(limit !== null ? { p_limit: limit } : {}),
+  });
+
+  if (error) {
+    logger.error("usage_counters: claim_generation_slot failed", { error });
+    throw new GenerationError(
+      "internal_error",
+      500,
+      "Could not verify generation quota.",
+    );
+  }
+
+  if (newCount === null || newCount === undefined) {
+    return { allowed: false, remaining: 0 };
+  }
+
+  return {
+    allowed: true,
+    remaining: limit === null ? "unlimited" : Math.max(limit - Number(newCount), 0),
+  };
+}
+
+/**
+ * Releases a previously claimed generation slot (floored at 0 in Postgres)
+ * when the AI provider call fails before producing a result. Never throws
+ * so the original provider error propagates unchanged.
+ */
+export async function releaseGenerationSlot(
+  adminClient: SupabaseClient<Database>,
+  userId: string,
+  period: UsagePeriod,
+): Promise<void> {
+  const { error } = await adminClient.rpc("release_generation_slot", {
+    p_user_id: userId,
+    p_period_start: period.start,
+  });
+
+  if (error) {
+    logger.error("usage_counters: release_generation_slot failed", { error });
+  }
+}
+
+/**
+ * Admin client for every row, a signed-in user's included: only the
+ * server saves generations — clients hold no INSERT privilege on the
+ * table (migration 0026), since one through the public API would skip
+ * the limits. The owner comes from the identity the pipeline resolved
+ * from the session, never from the request body.
  *
  * Never throws: a failed save doesn't mean the AI call failed too — the
  * text the person is looking at already exists. Swallowing the DB error
@@ -43,24 +105,30 @@ export interface SaveGenerationOutcome {
 export async function saveGeneration(
   params: SaveGenerationParams,
 ): Promise<SaveGenerationOutcome> {
-  const client = params.identity.type === "user" ? params.userClient : params.adminClient;
-
   const row = {
     user_id: params.identity.type === "user" ? params.identity.userId : null,
-    guest_session_id: params.identity.type === "guest" ? params.identity.guestSessionId : null,
+    guest_session_id:
+      params.identity.type === "guest" ? params.identity.guestSessionId : null,
     company_profile_id: params.companyProfileId,
     tool_id: params.tool.id,
     template_id: params.template?.id ?? null,
     ai_provider: params.result.provider,
     ai_model: params.result.model,
-    input_params: params.inputParams,
+    input_params: params.inputParams as TablesInsert<"generations">["input_params"],
     output: params.result.text,
+    input_tokens: params.result.usage.inputTokens,
+    output_tokens: params.result.usage.outputTokens,
+    duration_ms: params.durationMs,
   };
 
-  const { data, error } = await client.from("generations").insert(row).select("id").single();
+  const { data, error } = await params.adminClient
+    .from("generations")
+    .insert(row)
+    .select("id")
+    .single();
 
   if (error || !data) {
-    console.error("[generations] save failed:", error?.message);
+    logger.error("generations: save failed", { error: error ?? "no row returned" });
     return { id: null, saved: false };
   }
 
@@ -68,21 +136,9 @@ export async function saveGeneration(
 }
 
 /**
- * User-only: guest usage is derived on read (countGuestGenerations in
- * checkUsage.ts), not accumulated in a counter, so there's nothing to
- * increment for a guest identity.
- *
- * Uses the `increment_usage_counter` Postgres function (migration 0011)
- * rather than a select-then-update from this client — two round trips
- * with no transaction between them would race under real concurrent
- * requests from the same user (two tabs, a retry). The function performs
- * an atomic upsert; this call either creates the period's row at count 1
- * or increments it, with no window for a lost update.
- *
- * Counted even if `saveGeneration` above reported `saved: false`: the AI
- * provider call already happened and already cost real money regardless
- * of whether the DB write succeeded, so not counting it would let a
- * transient storage failure become a free, uncounted generation.
+ * Unconditional atomic increment helper (migration 0011). Note: the
+ * generation pipeline now claims slots up front via `claimGenerationSlot`
+ * instead of incrementing after save.
  */
 export async function incrementUsage(
   adminClient: SupabaseClient<Database>,
@@ -98,10 +154,6 @@ export async function incrementUsage(
   });
 
   if (error) {
-    // Not thrown: the generation already succeeded and (if saveGeneration
-    // succeeded) is already saved. Losing an increment means this one
-    // period undercounts by one — worth logging, not worth failing an
-    // otherwise-successful request over.
-    console.error("[usage_counters] increment failed:", error.message);
+    logger.error("usage_counters: increment failed", { error });
   }
 }
