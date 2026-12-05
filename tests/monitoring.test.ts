@@ -58,7 +58,11 @@ describe("GET /api/cron/ai-spend", () => {
 
   /** The generations table, answering each page from `rows`. */
   function generations(
-    rows: { input_tokens: number | null; output_tokens: number | null }[],
+    rows: {
+      ai_model?: string | null;
+      input_tokens: number | null;
+      output_tokens: number | null;
+    }[],
   ) {
     return fakeSupabase({
       generations: (q: RecordedQuery) => {
@@ -86,25 +90,46 @@ describe("GET /api/cron/ai-spend", () => {
     expect(createAdminClient).not.toHaveBeenCalled();
   });
 
-  it("prices tokens at Sonnet's $2 / $10 per million", () => {
-    expect(costUsd(1_000_000, 0)).toBe(2);
-    expect(costUsd(0, 1_000_000)).toBe(10);
-    expect(costUsd(3000, 8192)).toBeCloseTo(0.08792);
+  it("prices tokens per model with a conservative fallback for unknown models", () => {
+    expect(costUsd(1_000_000, 1_000_000, "gpt-6.1-terra")).toBe(6);
+    expect(costUsd(1_000_000, 1_000_000, "gpt-6-luna")).toBeCloseTo(0.6);
+    expect(costUsd(1_000_000, 1_000_000, "gpt-6.2-sol")).toBe(12);
+    expect(costUsd(1_000_000, 0, "claude-sonnet-5")).toBe(2);
+    expect(costUsd(0, 1_000_000, "claude-sonnet-5")).toBe(10);
+    expect(costUsd(3000, 8192, "custom-unknown-model")).toBeCloseTo(0.08792);
   });
 
-  it("adds up the last day's generations across pages, within the default $10 budget", async () => {
-    const rows: { input_tokens: number | null; output_tokens: number | null }[] =
-      Array.from({ length: 1500 }, () => ({ input_tokens: 1000, output_tokens: 300 }));
-    rows.push({ input_tokens: null, output_tokens: null });
+  it("adds up the last day's generations across pages by ai_model, within the default $10 budget", async () => {
+    const rows: {
+      ai_model?: string | null;
+      input_tokens: number | null;
+      output_tokens: number | null;
+    }[] = Array.from({ length: 1500 }, () => ({
+      ai_model: "gpt-6.1-terra",
+      input_tokens: 1000,
+      output_tokens: 300,
+    }));
+    rows.push({
+      ai_model: "gpt-6-luna",
+      input_tokens: 1_000_000,
+      output_tokens: 1_000_000,
+    });
+    rows.push({
+      ai_model: "gpt-6.2-sol",
+      input_tokens: 500_000,
+      output_tokens: 100_000,
+    });
+    rows.push({ ai_model: null, input_tokens: null, output_tokens: null });
     const { client, queries } = generations(rows);
     createAdminClient.mockReturnValue(client);
 
+    // 1500 * ($0.001 + $0.0015) = $3.75 + luna $0.60 + sol ($1 + $1) = $6.35
     const body = await (await call("Bearer cron-secret")).json();
     expect(body).toEqual({
-      generations: 1501,
-      inputTokens: 1_500_000,
-      outputTokens: 450_000,
-      costUsd: 7.5,
+      generations: 1503,
+      inputTokens: 3_000_000,
+      outputTokens: 1_550_000,
+      costUsd: 6.35,
       budgetUsd: 10,
       over: false,
     });
@@ -121,7 +146,11 @@ describe("GET /api/cron/ai-spend", () => {
   it("raises an error, for the alert, once spend reaches the budget", async () => {
     process.env.AI_DAILY_BUDGET_USD = "5";
     const { client } = generations(
-      Array.from({ length: 1000 }, () => ({ input_tokens: 1000, output_tokens: 400 })),
+      Array.from({ length: 1000 }, () => ({
+        ai_model: "gpt-6.2-sol",
+        input_tokens: 1000,
+        output_tokens: 400,
+      })),
     );
     createAdminClient.mockReturnValue(client);
 

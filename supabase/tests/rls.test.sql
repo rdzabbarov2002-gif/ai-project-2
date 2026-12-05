@@ -6,7 +6,7 @@
 -- `anon`, and `authenticated` with A's JWT claims.
 
 begin;
-select plan(54);
+select plan(60);
 
 -- ---------------------------------------------------------------- setup
 insert into auth.users (id, email) values
@@ -86,13 +86,19 @@ select is(
 select ok(
   not has_function_privilege('anon', 'public.increment_usage_counter(uuid, date, date)', 'execute')
   and not has_function_privilege('authenticated', 'public.increment_usage_counter(uuid, date, date)', 'execute')
+  and not has_function_privilege('anon', 'public.claim_generation_slot(uuid, date, date, integer)', 'execute')
+  and not has_function_privilege('authenticated', 'public.claim_generation_slot(uuid, date, date, integer)', 'execute')
+  and not has_function_privilege('anon', 'public.release_generation_slot(uuid, date)', 'execute')
+  and not has_function_privilege('authenticated', 'public.release_generation_slot(uuid, date)', 'execute')
+  and not has_function_privilege('anon', 'public.increment_usage_counter_by(uuid, date, date, integer)', 'execute')
+  and not has_function_privilege('authenticated', 'public.increment_usage_counter_by(uuid, date, date, integer)', 'execute')
   and not has_function_privilege('anon', 'public.take_rate_limit(text, integer, integer)', 'execute')
   and not has_function_privilege('authenticated', 'public.take_rate_limit(text, integer, integer)', 'execute')
   and not has_function_privilege('anon', 'public.handle_new_user()', 'execute')
   and not has_function_privilege('authenticated', 'public.handle_new_user()', 'execute')
   and not has_function_privilege('anon', 'public.limit_company_profiles_per_user()', 'execute')
   and not has_function_privilege('authenticated', 'public.limit_company_profiles_per_user()', 'execute'),
-  'clients cannot execute the usage counter, the rate limit or the trigger functions'
+  'clients cannot execute the usage counter, quota claim/release, the rate limit or the trigger functions'
 );
 
 -- ----------------------------------------------------------------- anon
@@ -181,6 +187,12 @@ select throws_ok('update public.usage_counters set generations_count = 0', '4250
 select throws_ok(
   $$ select public.increment_usage_counter('aaaaaaaa-0000-4000-8000-000000000001', '2026-01-01', '2026-02-01') $$,
   '42501', null, 'A cannot call the usage counter RPC');
+select throws_ok(
+  $$ select public.claim_generation_slot('aaaaaaaa-0000-4000-8000-000000000001', '2026-01-01', '2026-02-01', 20) $$,
+  '42501', null, 'A cannot call claim_generation_slot');
+select throws_ok(
+  $$ select public.release_generation_slot('aaaaaaaa-0000-4000-8000-000000000001', '2026-01-01') $$,
+  '42501', null, 'A cannot call release_generation_slot');
 
 -- subscriptions
 select results_eq('select user_id from public.subscriptions',
@@ -237,6 +249,18 @@ select is(
 select is(
   (select is_favorite from public.generations where id = 'bbbbbbbb-0000-4000-8000-0000000000b1'),
   false, 'A cannot favorite B''s generation');
+select is(
+  public.claim_generation_slot('aaaaaaaa-0000-4000-8000-000000000001', '2026-01-01', '2026-02-01', 2),
+  2, 'claim_generation_slot increments below limit');
+select is(
+  public.claim_generation_slot('aaaaaaaa-0000-4000-8000-000000000001', '2026-01-01', '2026-02-01', 2),
+  null, 'claim_generation_slot returns null at limit');
+select is(
+  public.release_generation_slot('aaaaaaaa-0000-4000-8000-000000000001', '2026-01-01'),
+  1, 'release_generation_slot returns reserved slot');
+select is(
+  (select generations_count from public.increment_usage_counter_by('aaaaaaaa-0000-4000-8000-000000000001', '2026-01-01', '2026-02-01', 3)),
+  4, 'increment_usage_counter_by adds merged count');
 
 select * from finish();
 rollback;

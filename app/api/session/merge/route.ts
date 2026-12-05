@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { GuestCompanyProfileDraft } from "@/lib/guest-session/types";
+import { currentMonthPeriod } from "@/lib/generation/period";
+import { isOverRateLimit } from "@/lib/limits/rateLimit";
 import { logger } from "@/lib/logger";
 import { track } from "@/lib/analytics";
 
@@ -18,6 +20,8 @@ import { track } from "@/lib/analytics";
  * this is a metadata UPDATE, not a data copy. That design decision is
  * being executed here, not invented here.
  */
+
+const MERGE_USER_LIMIT = { max: 5, windowSeconds: 3600 };
 
 interface MergeRequestBody {
   guestSessionToken?: string;
@@ -48,6 +52,10 @@ export async function POST(request: Request) {
   }
 
   const admin = createAdminClient();
+
+  if (await isOverRateLimit(admin, "merge:user:" + user.id, MERGE_USER_LIMIT)) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   // guest_sessions has no client-facing read policy at all (migration
   // 0005) — the admin client is the only way to resolve a token to a row,
@@ -85,7 +93,7 @@ export async function POST(request: Request) {
     .from("generations")
     .update({ user_id: user.id, guest_session_id: null })
     .eq("guest_session_id", guestSession.id)
-    .select("id");
+    .select("id, created_at");
 
   if (reassignError) {
     // A real failure here — unlike a save failure in the generation
@@ -98,6 +106,32 @@ export async function POST(request: Request) {
       error: reassignError,
     });
     return NextResponse.json({ error: "merge_failed" }, { status: 500 });
+  }
+
+  // Count merged guest generations created during the current billing
+  // period against the user's monthly usage counter so repeated guest →
+  // merge cycles can't bypass the monthly allowance.
+  const period = currentMonthPeriod();
+  const periodStartMs = Date.parse(`${period.start}T00:00:00.000Z`);
+  const periodEndMs = Date.parse(`${period.end}T00:00:00.000Z`);
+  const currentPeriodMerged = (reassigned ?? []).filter((row) => {
+    if (!row.created_at) return false;
+    const createdMs = Date.parse(row.created_at);
+    return createdMs >= periodStartMs && createdMs < periodEndMs;
+  }).length;
+
+  if (currentPeriodMerged > 0) {
+    const { error: usageError } = await admin.rpc("increment_usage_counter_by", {
+      p_user_id: user.id,
+      p_period_start: period.start,
+      p_period_end: period.end,
+      p_delta: currentPeriodMerged,
+    });
+    if (usageError) {
+      logger.error("session/merge: incrementing usage counter failed", {
+        error: usageError,
+      });
+    }
   }
 
   const companyProfileCreated = await maybeCreateCompanyProfileFromDraft(

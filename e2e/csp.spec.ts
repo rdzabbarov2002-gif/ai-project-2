@@ -8,8 +8,6 @@ import { createUser, signIn, uniqueEmail } from "./helpers";
  * The rest of the suite runs under the same enforced policy too.
  */
 
-const MOCK_OUTPUT = "E2E mock copy: fresh roasted coffee, delivered weekly.";
-
 /** Chrome logs each violation to the console; collects them for the page's life. */
 function watchViolations(page: Page) {
   const violations: string[] = [];
@@ -39,7 +37,9 @@ test("every response carries an enforced policy with a fresh nonce", async ({ pa
   expect(first!.headers()["reporting-endpoints"]).toBe('csp="/api/csp-report"');
 });
 
-test("guest pages and a guest generation run without a violation", async ({ page }) => {
+test("guest pages and the auth-required tool CTA run without a violation", async ({
+  page,
+}) => {
   const violations = watchViolations(page);
   for (const path of [
     "/",
@@ -58,11 +58,14 @@ test("guest pages and a guest generation run without a violation", async ({ page
   }
 
   await visit(page, "/tools/ad-generator");
-  await page.getByLabel("Platform").selectOption("Facebook");
-  await page.getByLabel("Product or service being advertised").fill("Coffee beans");
-  await page.getByLabel("Call to action").selectOption("Shop Now");
-  await page.getByRole("button", { name: /Generate with/ }).click();
-  await expect(page.getByText(MOCK_OUTPUT)).toBeVisible();
+  await expect(page.getByText("Create a free account to generate")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Create free account" })).toHaveAttribute(
+    "href",
+    "/register?next=%2Ftools%2Fad-generator",
+  );
+  await expect(
+    page.locator('a[href="/login?next=%2Ftools%2Fad-generator"]'),
+  ).toBeVisible();
 
   expect(violations).toEqual([]);
 });

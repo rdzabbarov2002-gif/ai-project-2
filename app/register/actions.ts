@@ -11,7 +11,7 @@ import { getMessages } from "@/lib/i18n/server";
 import { authErrorMessage } from "@/lib/i18n/auth";
 import { emailSubject, ipSubject, isOverRateLimit } from "@/lib/limits/rateLimit";
 
-const REGISTER_IP_LIMIT = { max: 10, windowSeconds: 60 * 60 };
+const REGISTER_IP_LIMIT = { max: 30, windowSeconds: 15 * 60 };
 const REGISTER_EMAIL_LIMIT = { max: 5, windowSeconds: 60 * 60 };
 
 export interface AuthFormState {

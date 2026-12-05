@@ -1,11 +1,11 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/supabase/database.types";
+import type { Database, TablesInsert } from "@/lib/supabase/database.types";
 import type { Identity } from "./identity";
 import type { UsagePeriod } from "./period";
 import type { AIGenerateResult } from "@/lib/ai-provider";
 import type { ResolvedTool, ResolvedTemplate } from "./catalog";
-import type { TablesInsert } from "@/lib/supabase/database.types";
+import { GenerationError } from "./errors";
 import { logger } from "@/lib/logger";
 
 export interface SaveGenerationParams {
@@ -24,6 +24,68 @@ export interface SaveGenerationParams {
 export interface SaveGenerationOutcome {
   id: string | null;
   saved: boolean;
+}
+
+export interface ClaimSlotResult {
+  allowed: boolean;
+  remaining: number | "unlimited";
+}
+
+/**
+ * Atomically reserves one monthly generation slot in `usage_counters`
+ * BEFORE calling the AI provider (migration 0028). Returns `{ allowed: false }`
+ * when the period's `generations_count` has already reached `limit`.
+ */
+export async function claimGenerationSlot(
+  adminClient: SupabaseClient<Database>,
+  userId: string,
+  period: UsagePeriod,
+  limit: number | null,
+): Promise<ClaimSlotResult> {
+  const { data: newCount, error } = await adminClient.rpc("claim_generation_slot", {
+    p_user_id: userId,
+    p_period_start: period.start,
+    p_period_end: period.end,
+    ...(limit !== null ? { p_limit: limit } : {}),
+  });
+
+  if (error) {
+    logger.error("usage_counters: claim_generation_slot failed", { error });
+    throw new GenerationError(
+      "internal_error",
+      500,
+      "Could not verify generation quota.",
+    );
+  }
+
+  if (newCount === null || newCount === undefined) {
+    return { allowed: false, remaining: 0 };
+  }
+
+  return {
+    allowed: true,
+    remaining: limit === null ? "unlimited" : Math.max(limit - Number(newCount), 0),
+  };
+}
+
+/**
+ * Releases a previously claimed generation slot (floored at 0 in Postgres)
+ * when the AI provider call fails before producing a result. Never throws
+ * so the original provider error propagates unchanged.
+ */
+export async function releaseGenerationSlot(
+  adminClient: SupabaseClient<Database>,
+  userId: string,
+  period: UsagePeriod,
+): Promise<void> {
+  const { error } = await adminClient.rpc("release_generation_slot", {
+    p_user_id: userId,
+    p_period_start: period.start,
+  });
+
+  if (error) {
+    logger.error("usage_counters: release_generation_slot failed", { error });
+  }
 }
 
 /**
@@ -74,21 +136,9 @@ export async function saveGeneration(
 }
 
 /**
- * User-only: guest usage is derived on read (countGuestGenerations in
- * checkUsage.ts), not accumulated in a counter, so there's nothing to
- * increment for a guest identity.
- *
- * Uses the `increment_usage_counter` Postgres function (migration 0011)
- * rather than a select-then-update from this client — two round trips
- * with no transaction between them would race under real concurrent
- * requests from the same user (two tabs, a retry). The function performs
- * an atomic upsert; this call either creates the period's row at count 1
- * or increments it, with no window for a lost update.
- *
- * Counted even if `saveGeneration` above reported `saved: false`: the AI
- * provider call already happened and already cost real money regardless
- * of whether the DB write succeeded, so not counting it would let a
- * transient storage failure become a free, uncounted generation.
+ * Unconditional atomic increment helper (migration 0011). Note: the
+ * generation pipeline now claims slots up front via `claimGenerationSlot`
+ * instead of incrementing after save.
  */
 export async function incrementUsage(
   adminClient: SupabaseClient<Database>,
@@ -104,10 +154,6 @@ export async function incrementUsage(
   });
 
   if (error) {
-    // Not thrown: the generation already succeeded and (if saveGeneration
-    // succeeded) is already saved. Losing an increment means this one
-    // period undercounts by one — worth logging, not worth failing an
-    // otherwise-successful request over.
     logger.error("usage_counters: increment failed", { error });
   }
 }

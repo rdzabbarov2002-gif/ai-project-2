@@ -6,11 +6,15 @@ import { AI_MODEL_BY_PROVIDER, appSettings } from "@/config/settings";
 import { resolveGuestIdentity, signedInUserId, type Identity } from "./identity";
 import { resolveTool, resolveTemplate, resolveDefaultTemplate } from "./catalog";
 import { resolvePlanLimits } from "./plan";
-import { checkUsage, type UsageCheckResult } from "@/lib/limits/checkUsage";
+import {
+  checkPlanEntitlements,
+  checkUsage,
+  type UsageCheckResult,
+} from "@/lib/limits/checkUsage";
 import { ipSubject, isOverRateLimit } from "@/lib/limits/rateLimit";
 import { resolveCompanyContext } from "./company-context";
 import { buildSystemPrompt, buildUserPrompt } from "./prompt";
-import { saveGeneration, incrementUsage } from "./save";
+import { claimGenerationSlot, releaseGenerationSlot, saveGeneration } from "./save";
 import { currentMonthPeriod } from "./period";
 import { GenerationError } from "./errors";
 import { track } from "@/lib/analytics";
@@ -150,28 +154,14 @@ export async function runGeneration(
   // 4. Resolve the caller's plan limits (free plan for every guest).
   const planLimits = await resolvePlanLimits(userClient, identity);
 
-  // 5. Usage limits — tool-in-plan, premium-template-in-plan and
-  // monthly-count in one check (lib/limits/checkUsage.ts owns all three,
-  // per its Stage 1 contract, extended in Stage 10).
-  const period = currentMonthPeriod();
-  const usage = await checkUsage({
-    userId: identity.type === "user" ? identity.userId : undefined,
-    guestSessionId: identity.type === "guest" ? identity.guestSessionId : undefined,
+  // 5. Entitlements, provider availability, and atomic quota reservation.
+  const entitlementDenial = checkPlanEntitlements({
     toolSlug: tool.slug,
     templateIsPremium: template.isPremium,
     planLimits,
-    period,
-    admin: adminClient,
   });
-  if (!usage.allowed) {
-    const reason = usage.reason ?? "monthly_limit_reached";
-    // A guest out of generations is asked to register, not to upgrade —
-    // its own code, so the client can show the sign-up prompt without
-    // having to know whether the caller is signed in.
-    const rejection =
-      identity.type === "guest" && reason === "monthly_limit_reached"
-        ? GUEST_LIMIT_REJECTION
-        : USAGE_REJECTIONS[reason];
+  if (entitlementDenial) {
+    const rejection = USAGE_REJECTIONS[entitlementDenial];
     await track("generation_blocked", distinctId(identity), {
       reason: rejection.code,
       tool: tool.slug,
@@ -179,31 +169,76 @@ export async function runGeneration(
     throw new GenerationError(rejection.code, rejection.status, rejection.message);
   }
 
-  // 6. Company context — real profile for a user, draft for a guest.
-  // Never blocks generation; a missing profile just means a more generic
-  // prompt (see prompt.ts).
-  const { companyProfileId, context } = await resolveCompanyContext({
-    userClient,
-    identity,
-    requestedCompanyProfileId: body.companyProfileId,
-  });
-
-  // 7. Build the single prompt every tool shares the assembly logic for.
-  const systemPrompt = buildSystemPrompt(tool);
-  const userPrompt = buildUserPrompt({
-    tool,
-    template,
-    context,
-    inputParams,
-  });
-
-  // 8. Call the AI Provider Gateway — never a vendor SDK directly. The
-  // only import of `@/lib/ai-provider` in this whole pipeline is this
-  // one, right here.
+  // Verify an AI provider is available for the plan before reserving a slot.
   const { providerName, model } = selectProviderAndModel(planLimits);
+
+  const period = currentMonthPeriod();
+  let remaining: number | "unlimited";
+  let slotClaimed = false;
+
+  if (identity.type === "user") {
+    const claimed = await claimGenerationSlot(
+      adminClient,
+      identity.userId,
+      period,
+      planLimits.maxGenerationsPerMonth,
+    );
+    if (!claimed.allowed) {
+      const rejection = USAGE_REJECTIONS.monthly_limit_reached;
+      await track("generation_blocked", distinctId(identity), {
+        reason: rejection.code,
+        tool: tool.slug,
+      });
+      throw new GenerationError(rejection.code, rejection.status, rejection.message);
+    }
+    remaining = claimed.remaining;
+    slotClaimed = true;
+  } else {
+    const usage = await checkUsage({
+      guestSessionId: identity.guestSessionId,
+      toolSlug: tool.slug,
+      templateIsPremium: template.isPremium,
+      planLimits,
+      period,
+      admin: adminClient,
+    });
+    if (!usage.allowed) {
+      const reason = usage.reason ?? "monthly_limit_reached";
+      const rejection =
+        reason === "monthly_limit_reached"
+          ? GUEST_LIMIT_REJECTION
+          : USAGE_REJECTIONS[reason];
+      await track("generation_blocked", distinctId(identity), {
+        reason: rejection.code,
+        tool: tool.slug,
+      });
+      throw new GenerationError(rejection.code, rejection.status, rejection.message);
+    }
+    remaining = usage.remaining;
+  }
+
+  // 6–8. Resolve company context, build prompt, and call the AI Provider
+  // Gateway. If anything fails before we receive a generation result, the
+  // reserved user quota slot is released back to `usage_counters`.
+  let companyProfileId: string | null = null;
   let aiResult;
   const startedAt = Date.now();
   try {
+    const resolvedContext = await resolveCompanyContext({
+      userClient,
+      identity,
+      requestedCompanyProfileId: body.companyProfileId,
+    });
+    companyProfileId = resolvedContext.companyProfileId;
+
+    const systemPrompt = buildSystemPrompt(tool);
+    const userPrompt = buildUserPrompt({
+      tool,
+      template,
+      context: resolvedContext.context,
+      inputParams,
+    });
+
     aiResult = await getProvider(providerName).generate({
       systemPrompt,
       userPrompt,
@@ -211,6 +246,9 @@ export async function runGeneration(
       maxTokens: appSettings.maxOutputTokens,
     });
   } catch (error) {
+    if (slotClaimed && identity.type === "user") {
+      await releaseGenerationSlot(adminClient, identity.userId, period);
+    }
     // 9. AIProviderError carries a `kind`/`retryable` the route maps to a
     // safe HTTP response (see route.ts) — nothing provider-specific
     // leaks past this catch. Anything that *isn't* an AIProviderError
@@ -225,7 +263,9 @@ export async function runGeneration(
   }
 
   // 10. Persist. Never throws — a storage hiccup doesn't discard an
-  // already-generated (already-paid-for) result; see save.ts.
+  // already-generated (already-paid-for) result; see save.ts. Note: user
+  // usage was already atomically claimed in step 5 above (no second
+  // increment here).
   const outcome = await saveGeneration({
     adminClient,
     identity,
@@ -237,16 +277,13 @@ export async function runGeneration(
     durationMs: Date.now() - startedAt,
   });
 
-  // 11. Usage counters — user-only; guest usage is derived on read.
-  await incrementUsage(adminClient, identity, period);
-
   await track("generation_completed", distinctId(identity), {
     tool: tool.slug,
     template: template.slug,
     guest: identity.type === "guest",
   });
 
-  // 12. Unified response shape regardless of guest vs. authenticated.
+  // 11. Unified response shape regardless of guest vs. authenticated.
   return {
     id: outcome.id,
     saved: outcome.saved,
@@ -256,7 +293,7 @@ export async function runGeneration(
     provider: aiResult.provider,
     model: aiResult.model,
     usage: aiResult.usage,
-    remaining: usage.remaining,
+    remaining,
     guestSessionToken: identity.type === "guest" ? body.guestSessionToken : undefined,
   };
 }

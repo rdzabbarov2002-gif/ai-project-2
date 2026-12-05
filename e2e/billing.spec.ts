@@ -40,7 +40,7 @@ async function subscribe(page: Page, label: string) {
   await expect(page).toHaveURL(/\/settings\/billing$/);
 
   await page.getByRole("button", { name: "Start 14-day free trial" }).click();
-  await expect(page).toHaveURL(/\/settings\/billing\?checkout=success$/);
+  await expect(page).toHaveURL(/\/settings\/billing\?checkout=success(&session_id=.+)?$/);
   await expect(page.getByText("your subscription is starting")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Plan: Pro" })).toBeVisible();
 

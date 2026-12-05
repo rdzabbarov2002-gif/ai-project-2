@@ -1,10 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { createUser, uniqueEmail } from "./helpers";
 
 /**
  * The interface in Russian (lib/i18n): switching there and back, what a
- * guest sees and sends, and — Russian words being longer — the same
- * accessibility and phone-width checks as e2e/a11y.spec.ts.
+ * guest and signed-in user see and send, and — Russian words being longer —
+ * the same accessibility and phone-width checks as e2e/a11y.spec.ts.
  */
 
 const MOCK_OUTPUT = "E2E mock copy: fresh roasted coffee, delivered weekly.";
@@ -42,11 +43,28 @@ test.describe("in Russian", () => {
     await context.addCookies([{ name: "amw_locale", value: "ru", url: baseURL! }]);
   });
 
-  test("a guest generates with Russian labels; the request keeps the form's own values", async ({
+  test("shows the Russian auth CTA to a guest, and after sign-in generates with Russian labels while keeping the form's own values", async ({
     page,
   }) => {
     await page.goto("/tools/ad-generator");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Генератор рекламы");
+    await expect(
+      page.getByText("Создайте бесплатный аккаунт для генерации"),
+    ).toBeVisible();
+    await expect(page.getByRole("link", { name: "Создать аккаунт" })).toHaveAttribute(
+      "href",
+      "/register?next=%2Ftools%2Fad-generator",
+    );
+
+    const email = uniqueEmail("i18n-ru");
+    const password = "e2e-password-1";
+    await createUser(email, password);
+    await page.locator('a[href="/login?next=%2Ftools%2Fad-generator"]').click();
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Вход");
+    await page.getByPlaceholder("Email").fill(email);
+    await page.getByPlaceholder("Пароль").fill(password);
+    await page.getByRole("button", { name: "Войти" }).click();
+    await expect(page).toHaveURL(/\/tools\/ad-generator$/);
 
     await page.getByLabel("Площадка").selectOption("Facebook");
     await page.getByLabel("Что рекламируем").fill("Кофе в зёрнах");

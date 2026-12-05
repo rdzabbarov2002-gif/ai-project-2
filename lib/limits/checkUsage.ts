@@ -16,6 +16,26 @@ export interface UsageCheckResult {
   reason?: "monthly_limit_reached" | "tool_not_in_plan" | "template_not_in_plan";
 }
 
+export function checkPlanEntitlements(params: {
+  toolSlug: string;
+  templateIsPremium?: boolean;
+  planLimits: PlanLimits;
+}): "tool_not_in_plan" | "template_not_in_plan" | null {
+  const toolAllowed =
+    params.planLimits.allowedToolSlugs === "all" ||
+    params.planLimits.allowedToolSlugs.includes(params.toolSlug);
+
+  if (!toolAllowed) {
+    return "tool_not_in_plan";
+  }
+
+  if (params.templateIsPremium && !params.planLimits.premiumTemplates) {
+    return "template_not_in_plan";
+  }
+
+  return null;
+}
+
 export async function checkUsage(params: {
   userId?: string;
   guestSessionId?: string;
@@ -34,16 +54,9 @@ export async function checkUsage(params: {
 }): Promise<UsageCheckResult> {
   const { planLimits } = params;
 
-  const toolAllowed =
-    planLimits.allowedToolSlugs === "all" ||
-    planLimits.allowedToolSlugs.includes(params.toolSlug);
-
-  if (!toolAllowed) {
-    return { allowed: false, remaining: 0, reason: "tool_not_in_plan" };
-  }
-
-  if (params.templateIsPremium && !planLimits.premiumTemplates) {
-    return { allowed: false, remaining: 0, reason: "template_not_in_plan" };
+  const denial = checkPlanEntitlements(params);
+  if (denial) {
+    return { allowed: false, remaining: 0, reason: denial };
   }
 
   if (planLimits.maxGenerationsPerMonth === null) {

@@ -10,8 +10,8 @@ import { authErrorMessage } from "@/lib/i18n/auth";
 import { emailSubject, ipSubject, isOverRateLimit } from "@/lib/limits/rateLimit";
 import { clientIp } from "@/lib/visitor";
 
-const LOGIN_IP_LIMIT = { max: 20, windowSeconds: 15 * 60 };
-const LOGIN_EMAIL_LIMIT = { max: 10, windowSeconds: 15 * 60 };
+const LOGIN_IP_LIMIT = { max: 35, windowSeconds: 15 * 60 };
+const LOGIN_EMAIL_LIMIT = { max: 8, windowSeconds: 15 * 60 };
 
 export interface AuthFormState {
   error: string | null;

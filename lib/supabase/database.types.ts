@@ -284,7 +284,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "increment_usage_counter":
+            "claim_generation_slot":
+{ Args: { "p_limit"?: number,"p_period_end": string,"p_period_start": string,"p_user_id": string }; Returns: number
+                           },
+"increment_usage_counter":
 { Args: { "p_period_end": string,"p_period_start": string,"p_user_id": string }; Returns: {
               "created_at": string,
 "generations_count": number,
@@ -300,6 +303,25 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"increment_usage_counter_by":
+{ Args: { "p_delta": number,"p_period_end": string,"p_period_start": string,"p_user_id": string }; Returns: {
+              "created_at": string,
+"generations_count": number,
+"id": string,
+"period_end": string,
+"period_start": string,
+"updated_at": string,
+"user_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "usage_counters"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"release_generation_slot":
+{ Args: { "p_period_start": string,"p_user_id": string }; Returns: number
+                           },
 "take_rate_limit":
 { Args: { "p_max": number,"p_subject": string,"p_window_seconds": number }; Returns: boolean
                            }

@@ -4,6 +4,7 @@ import {
   type FakeResult,
   type RecordedQuery,
 } from "./helpers/fakeSupabase";
+import { AIProviderError } from "@/lib/ai-provider";
 import { GenerationError } from "@/lib/generation/errors";
 
 const state = vi.hoisted(() => ({
@@ -136,7 +137,11 @@ describe("runGeneration security controls", () => {
     vi.clearAllMocks();
     vi.stubEnv("GUEST_GENERATION_ENABLED", "");
     state.user = { id: "user-1" };
-    state.rpc.mockResolvedValue({ data: true, error: null });
+    state.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "claim_generation_slot") return { data: 1, error: null };
+      if (fn === "release_generation_slot") return { data: 0, error: null };
+      return { data: true, error: null };
+    });
     state.generate.mockResolvedValue({
       text: "Fresh coffee ad copy",
       usage: { inputTokens: 100, outputTokens: 20 },
@@ -165,6 +170,7 @@ describe("runGeneration security controls", () => {
     );
 
     expect(result.templateSlug).toBe("ad-generator-default");
+    expect(result.remaining).toBe(19);
 
     const tplQuery = userQueries.find((q) => q.table === "templates")!;
     expect(tplQuery.calls).toContainEqual(["order", "is_default", { ascending: false }]);
@@ -193,6 +199,79 @@ describe("runGeneration security controls", () => {
         },
       }),
     ]);
+
+    const rpcNames = state.rpc.mock.calls.map((c) => c[0]);
+    expect(rpcNames).toContain("claim_generation_slot");
+    expect(rpcNames).not.toContain("increment_usage_counter");
+    expect(rpcNames).not.toContain("release_generation_slot");
+  });
+
+  it("rejects with 429 usage_limit_reached when atomic claim_generation_slot returns null", async () => {
+    setupSupabase();
+    state.rpc.mockImplementation(async (fn: string) => {
+      if (fn === "claim_generation_slot") return { data: null, error: null };
+      return { data: true, error: null };
+    });
+
+    await expect(
+      runGeneration(
+        {
+          toolSlug: "ad-generator",
+          inputParams: { platform: "Facebook", productOrService: "Coffee beans" },
+        },
+        "203.0.113.10",
+      ),
+    ).rejects.toMatchObject({
+      name: "GenerationError",
+      code: "usage_limit_reached",
+      httpStatus: 429,
+    });
+
+    expect(state.generate).not.toHaveBeenCalled();
+    expect(state.rpc).not.toHaveBeenCalledWith(
+      "release_generation_slot",
+      expect.anything(),
+    );
+  });
+
+  it("claims the quota slot before calling the AI provider and releases it when the AI call fails", async () => {
+    setupSupabase();
+    const order: string[] = [];
+    state.rpc.mockImplementation(async (fn: string) => {
+      order.push(`rpc:${fn}`);
+      if (fn === "claim_generation_slot") return { data: 5, error: null };
+      if (fn === "release_generation_slot") return { data: 4, error: null };
+      return { data: true, error: null };
+    });
+    state.generate.mockImplementation(async () => {
+      order.push("ai:generate");
+      throw new AIProviderError("openai", "overloaded", "503 Service Unavailable");
+    });
+
+    await expect(
+      runGeneration(
+        {
+          toolSlug: "ad-generator",
+          inputParams: { platform: "Facebook", productOrService: "Coffee beans" },
+        },
+        "203.0.113.10",
+      ),
+    ).rejects.toBeInstanceOf(AIProviderError);
+
+    expect(order).toEqual([
+      "rpc:take_rate_limit",
+      "rpc:claim_generation_slot",
+      "ai:generate",
+      "rpc:release_generation_slot",
+    ]);
+    expect(state.rpc).toHaveBeenCalledWith(
+      "claim_generation_slot",
+      expect.objectContaining({ p_user_id: "user-1", p_limit: 20 }),
+    );
+    expect(state.rpc).toHaveBeenCalledWith(
+      "release_generation_slot",
+      expect.objectContaining({ p_user_id: "user-1" }),
+    );
   });
 
   it("rejects with 400 template_required when no default template exists", async () => {

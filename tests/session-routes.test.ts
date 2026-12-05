@@ -35,6 +35,7 @@ describe("POST /api/session/merge", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     state.user = { id: "user-1" };
+    state.rpc.mockResolvedValue({ data: true, error: null });
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
 
@@ -45,20 +46,44 @@ describe("POST /api/session/merge", () => {
     }
   });
 
-  it("moves the guest's generations to the account, then deletes the guest session", async () => {
+  it("enforces the per-user merge rate limit (5 per hour) before reading guest_sessions", async () => {
+    const { client, queries } = fakeSupabase({ guest_sessions: () => ({}) });
+    state.admin = client;
+    state.rpc.mockResolvedValue({ data: false, error: null });
+
+    const res = await post(merge, { guestSessionToken: "guest-token-123" });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: "rate_limited" });
+    expect(state.rpc).toHaveBeenCalledWith("take_rate_limit", {
+      p_subject: "merge:user:user-1",
+      p_max: 5,
+      p_window_seconds: 3600,
+    });
+    expect(queries).toHaveLength(0);
+  });
+
+  it("moves the guest's generations, increments usage_counters for current-period rows only, and deletes the guest session", async () => {
+    const nowIso = new Date().toISOString();
+    const lastYearIso = "2025-01-15T12:00:00.000Z";
     const { client, queries } = fakeSupabase({
       guest_sessions: (q) =>
         first(q) === "select"
           ? { data: { id: "guest-1", company_profile_draft: null } }
           : {},
-      generations: () => ({ data: [{ id: "g1" }, { id: "g2" }] }),
+      generations: () => ({
+        data: [
+          { id: "g1", created_at: nowIso },
+          { id: "g2", created_at: nowIso },
+          { id: "g-old", created_at: lastYearIso },
+        ],
+      }),
     });
     state.admin = client;
 
     const res = await post(merge, { guestSessionToken: "guest-token-123" });
     expect(await res.json()).toEqual({
       status: "merged",
-      generationsMerged: 2,
+      generationsMerged: 3,
       companyProfileCreated: false,
     });
 
@@ -68,6 +93,13 @@ describe("POST /api/session/merge", () => {
       { user_id: "user-1", guest_session_id: null },
     ]);
     expect(moved.calls).toContainEqual(["eq", "guest_session_id", "guest-1"]);
+    expect(state.rpc).toHaveBeenCalledWith(
+      "increment_usage_counter_by",
+      expect.objectContaining({
+        p_user_id: "user-1",
+        p_delta: 2,
+      }),
+    );
     const deleted = queries.find(
       (q) => q.table === "guest_sessions" && first(q) === "delete",
     )!;

@@ -202,10 +202,29 @@ async function handle(req, url, body) {
   }
   if (req.method === "POST" && path === "/v1/checkout/sessions") {
     const params = parseForm(body);
-    const session = { id: nextId("cs"), object: "checkout.session", ...params, url: "" };
-    session.url = `${BASE}/checkout/${session.id}`;
+    const id = nextId("cs");
+    const session = {
+      id,
+      object: "checkout.session",
+      ...params,
+      success_url: (params.success_url ?? "").replace("{CHECKOUT_SESSION_ID}", id),
+      subscription: null,
+      url: `${BASE}/checkout/${id}`,
+    };
     sessions.set(session.id, session);
     return json(200, session);
+  }
+  match = path.match(/^\/v1\/checkout\/sessions\/([^/]+)$/);
+  if (req.method === "GET" && match) {
+    const session = sessions.get(match[1]);
+    if (!session) return notFound();
+    const expand = Object.values(parseForm(url.search.slice(1)).expand ?? {});
+    const sub = session.subscription ? subscriptions.get(session.subscription) : null;
+    return json(200, {
+      ...session,
+      subscription:
+        expand.includes("subscription") && sub ? sub : (session.subscription ?? null),
+    });
   }
   match = path.match(/^\/checkout\/([^/]+)$/);
   if (req.method === "GET" && match) {
@@ -213,13 +232,18 @@ async function handle(req, url, body) {
     const session = sessions.get(match[1]);
     const sub = subscriptionFor(session);
     subscriptions.set(sub.id, sub);
+    session.subscription = sub.id;
+    session.status = "complete";
     await send("checkout.session.completed", {
       ...session,
       mode: "subscription",
       subscription: sub.id,
     });
     await send("customer.subscription.created", sub);
-    return { status: 303, redirect: session.success_url };
+    return {
+      status: 303,
+      redirect: session.success_url.replace("{CHECKOUT_SESSION_ID}", session.id),
+    };
   }
   if (req.method === "POST" && path === "/v1/billing_portal/sessions") {
     const params = parseForm(body);
@@ -249,9 +273,16 @@ async function handle(req, url, body) {
     });
   }
   if (req.method === "GET" && path === "/v1/subscriptions") {
+    const customer = url.searchParams.get("customer");
+    const status = url.searchParams.get("status");
+    const data = [...subscriptions.values()].filter(
+      (sub) =>
+        (!customer || sub.customer === customer) &&
+        (!status || status === "all" || sub.status === status),
+    );
     return json(200, {
       object: "list",
-      data: [...subscriptions.values()],
+      data,
       has_more: false,
       url: "/v1/subscriptions",
     });
