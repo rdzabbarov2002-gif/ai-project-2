@@ -444,6 +444,7 @@ export const ru: Messages = {
     rate_limited: "Вы создаёте очень быстро — подождите немного и попробуйте снова.",
     tool_unavailable: "Этот инструмент недоступен.",
     template_unavailable: "Этот шаблон недоступен.",
+    template_required: "Для этого инструмента не настроен шаблон.",
     tool_not_in_plan: "Этот инструмент не входит в ваш тариф.",
     template_not_in_plan: "Этот шаблон входит в тариф Pro.",
     usage_limit_reached: "Лимит генераций на этот период исчерпан.",

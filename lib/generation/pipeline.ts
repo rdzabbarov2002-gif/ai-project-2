@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getProvider, AIProviderError, type AIProviderName } from "@/lib/ai-provider";
 import { AI_MODEL_BY_PROVIDER, appSettings } from "@/config/settings";
 import { resolveGuestIdentity, signedInUserId, type Identity } from "./identity";
-import { resolveTool, resolveTemplate } from "./catalog";
+import { resolveTool, resolveTemplate, resolveDefaultTemplate } from "./catalog";
 import { resolvePlanLimits } from "./plan";
 import { checkUsage, type UsageCheckResult } from "@/lib/limits/checkUsage";
 import { ipSubject, isOverRateLimit } from "@/lib/limits/rateLimit";
@@ -14,7 +14,8 @@ import { saveGeneration, incrementUsage } from "./save";
 import { currentMonthPeriod } from "./period";
 import { GenerationError } from "./errors";
 import { track } from "@/lib/analytics";
-import type { GenerateRequestBody } from "./validate";
+import { parseToolConfigSchema } from "@/lib/tool-config/validate";
+import { validateInputParams, type GenerateRequestBody } from "./validate";
 
 export interface GenerateResult {
   id: string | null;
@@ -108,10 +109,12 @@ export async function runGeneration(
     throw new GenerationError("tool_unavailable", 404, "This tool is not available.");
   }
 
-  // 3. Template is optional; if named, it must exist for this tool.
+  // 3. Template is mandatory: if omitted, fall back to the tool's default
+  // template; if none is configured, fail closed instead of sending raw
+  // unformatted JSON to the AI provider.
   const template = body.templateSlug
     ? await resolveTemplate(userClient, body.templateSlug, tool.id)
-    : null;
+    : await resolveDefaultTemplate(userClient, tool.id);
   if (body.templateSlug && !template) {
     throw new GenerationError(
       "template_unavailable",
@@ -119,6 +122,21 @@ export async function runGeneration(
       "This template is not available.",
     );
   }
+  if (!template) {
+    throw new GenerationError(
+      "template_required",
+      400,
+      "No template is configured for this tool.",
+    );
+  }
+
+  // 3a. Server-side schema validation of inputParams (unknown keys stripped).
+  const schema = parseToolConfigSchema(template.configSchema ?? tool.configSchema);
+  const inputParams = validateInputParams(
+    body.inputParams,
+    schema,
+    template.requiredFields,
+  );
 
   // 4. Resolve the caller's plan limits (free plan for every guest).
   const planLimits = await resolvePlanLimits(userClient, identity);
@@ -131,7 +149,7 @@ export async function runGeneration(
     userId: identity.type === "user" ? identity.userId : undefined,
     guestSessionId: identity.type === "guest" ? identity.guestSessionId : undefined,
     toolSlug: tool.slug,
-    templateIsPremium: template?.isPremium ?? false,
+    templateIsPremium: template.isPremium,
     planLimits,
     period,
     admin: adminClient,
@@ -162,8 +180,13 @@ export async function runGeneration(
   });
 
   // 7. Build the single prompt every tool shares the assembly logic for.
-  const systemPrompt = buildSystemPrompt(context, tool);
-  const userPrompt = buildUserPrompt({ tool, template, inputParams: body.inputParams });
+  const systemPrompt = buildSystemPrompt(tool);
+  const userPrompt = buildUserPrompt({
+    tool,
+    template,
+    context,
+    inputParams,
+  });
 
   // 8. Call the AI Provider Gateway — never a vendor SDK directly. The
   // only import of `@/lib/ai-provider` in this whole pipeline is this
@@ -200,7 +223,7 @@ export async function runGeneration(
     tool,
     template,
     companyProfileId,
-    inputParams: body.inputParams,
+    inputParams,
     result: aiResult,
     durationMs: Date.now() - startedAt,
   });
@@ -210,7 +233,7 @@ export async function runGeneration(
 
   await track("generation_completed", distinctId(identity), {
     tool: tool.slug,
-    template: template?.slug ?? null,
+    template: template.slug,
     guest: identity.type === "guest",
   });
 
@@ -219,7 +242,7 @@ export async function runGeneration(
     id: outcome.id,
     saved: outcome.saved,
     toolSlug: tool.slug,
-    templateSlug: template?.slug ?? null,
+    templateSlug: template.slug,
     output: aiResult.text,
     provider: aiResult.provider,
     model: aiResult.model,

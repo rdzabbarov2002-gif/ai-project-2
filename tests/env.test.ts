@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { assertEnv, checkEnv } from "@/lib/env";
 
@@ -157,5 +159,18 @@ describe("assertEnv", () => {
     expect(message).toContain("NEXT_PUBLIC_SUPABASE_URL: must be a full URL");
     expect(message).not.toContain("not a url");
     expect(message).not.toContain("service-role-secret");
+  });
+});
+
+describe(".env.example", () => {
+  it("defines each variable name at most once", () => {
+    const raw = readFileSync(join(process.cwd(), ".env.example"), "utf8");
+    const keys = raw
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "" && !line.startsWith("#"))
+      .map((line) => line.split("=")[0]!.trim());
+    expect(keys.length).toBeGreaterThan(0);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });

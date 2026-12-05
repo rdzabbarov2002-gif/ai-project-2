@@ -54,10 +54,13 @@ jobs:
           APP_VERSION_CODE: ${{ github.run_number }}
         run: ./scripts/prepare-android.sh
 
-      # The same debug key for every build, so a new APK installs over the
-      # previous one instead of asking to uninstall it first.
+      # Optional secret keystore so a new APK can install over a previous build
+      # without committing a private keystore to the repository.
       - name: Debug signing key
-        run: mkdir -p ~/.android && cp debug.keystore ~/.android/debug.keystore
+        if: env.KEYSTORE_B64 != ''
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+        run: mkdir -p ~/.android && printf '%s' "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
 
       - name: Build the APK
         working-directory: mobile/android

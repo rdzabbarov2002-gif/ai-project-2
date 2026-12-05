@@ -1,12 +1,10 @@
 import type { FieldConfig, ToolConfigSchema } from "./schema";
 
 /**
- * Client-side-only convenience, not a security boundary: it just avoids
- * spending an AI Provider Gateway call on a form that's obviously
- * incomplete. `/api/generate` (Stage 5) doesn't know or enforce per-tool
- * required fields — `inputParams` is a generic record as far as the
- * pipeline is concerned — so this has no server-side counterpart to stay
- * in sync with, and doesn't need one.
+ * Client-side convenience before calling `/api/generate`: avoids spending
+ * a round trip on a form that is obviously incomplete. Authoritative
+ * server-side validation against the tool/template schema runs in
+ * `lib/generation/validate.ts` (`validateInputParams`).
  */
 export function findMissingRequiredFields(
   schema: ToolConfigSchema,

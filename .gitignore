@@ -10,3 +10,5 @@ test-results/
 playwright-report/
 # Database backups (supabase/backup.sh) hold personal data
 /backups/
+*.keystore
+*.jks
