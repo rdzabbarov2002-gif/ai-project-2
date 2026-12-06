@@ -142,6 +142,7 @@ test("hero goal prefills Weekly Campaign Agent, shares public approval link, and
   await expect(
     page.getByRole("heading", { name: "E2E Weekly Campaign Pack" }),
   ).toBeVisible();
+  await page.getByText("AI Editor Notes (what the Anti-AI step improved)").click();
   await expect(
     page.getByText("Removed generic AI clichés and sharpened CTAs for every card."),
   ).toBeVisible();
