@@ -21,6 +21,7 @@ export const PUBLIC_PATHS = [
 export const PRIVATE_PATHS = [
   "/api/",
   "/auth/",
+  "/approve",
   "/dashboard",
   "/campaigns",
   "/onboarding",

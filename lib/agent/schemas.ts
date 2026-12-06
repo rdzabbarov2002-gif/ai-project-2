@@ -51,7 +51,7 @@ export type CampaignEditorOutput = z.infer<typeof CampaignEditorOutputSchema>;
 
 export const RegenerateCampaignItemInputSchema = z.object({
   itemId: z.string().uuid(),
-  instruction: z.string().trim().max(500).optional(),
+  instruction: z.string().trim().max(2000).optional(),
   language: CampaignLanguageSchema.optional(),
 });
 export type RegenerateCampaignItemInput = z.infer<

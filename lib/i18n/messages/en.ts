@@ -545,6 +545,53 @@ export const en = {
       vk: "VK",
       email: "Email",
     },
+    sharePanelTitle: "Client Approval",
+    sharePanelLead:
+      "Send a mobile-friendly approval link to your client — no sign-in needed to approve cards or leave comments.",
+    createShareLink: "Create Approval Link",
+    creatingShareLink: "Creating…",
+    copyShareLink: "Copy Link",
+    openShareLink: "Preview",
+    revokeShareLink: "Revoke Link",
+    revokingShareLink: "Revoking…",
+    shareLinkCopied: "Approval link copied to clipboard",
+    shareLinkCreated: "Approval link created",
+    shareLinkRevoked: "Approval link revoked",
+    shareActionFailed: "Couldn't update the approval link. Please try again.",
+    shareExpiresOn: (date: string) => `Expires ${date}`,
+    clientFeedbackHeading: "Client feedback",
+    applyClientFeedbackAi: "Apply client feedback with AI",
+    applyingClientFeedbackAi: "Applying feedback…",
+    clientFeedbackApplied: "Card updated from client feedback",
+    approvalPortalBadge: "Client Approval Portal",
+    approvalProgress: (approved: number, total: number) =>
+      `Approved ${approved} of ${total}`,
+    approvalAllApprovedBanner:
+      "All cards are approved — thank you! Your SMM specialist can see this right away.",
+    approveAction: "Approve",
+    approvedState: "Approved",
+    requestChangesAction: "Request changes",
+    clientCommentLabel: "Comment for your SMM specialist",
+    clientCommentPlaceholder:
+      "What would you like adjusted? e.g. change the discount to 10%, make the opening shorter…",
+    clientCommentRequired: "Please add a short comment describing what to change.",
+    submitChangesAction: "Send comment",
+    submittingReview: "Saving…",
+    reviewSavedToast: "Feedback saved",
+    linkUnavailableTitle: "Link unavailable or expired",
+    linkUnavailableDescription:
+      "This campaign approval link is no longer active. Please ask your SMM specialist for a fresh link.",
+    poweredByBadge: "Created with AI Marketing Workspace",
+    publicReviewErrors: {
+      invalid_json: "Invalid request. Please refresh the page and try again.",
+      validation_error:
+        "Please enter a comment (up to 1,000 characters) to request changes.",
+      link_unavailable: "This approval link is unavailable or has expired.",
+      item_not_found: "This campaign card could not be found.",
+      rate_limited:
+        "Too many review actions in a short time — please wait a few minutes.",
+      internal_error: "Couldn't save your feedback right now. Please try again.",
+    },
   },
 
   /** /api/generate's errors, by code (and the AI provider's by kind). */

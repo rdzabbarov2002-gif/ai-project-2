@@ -582,6 +582,52 @@ export const ru: Messages = {
       vk: "VK",
       email: "Email",
     },
+    sharePanelTitle: "Согласование с клиентом",
+    sharePanelLead:
+      "Отправьте клиенту удобную мобильную ссылку без входа в аккаунт — он сможет согласовать карточки или оставить правки.",
+    createShareLink: "Создать ссылку для клиента",
+    creatingShareLink: "Создаём…",
+    copyShareLink: "Скопировать ссылку",
+    openShareLink: "Открыть",
+    revokeShareLink: "Отозвать ссылку",
+    revokingShareLink: "Отзываем…",
+    shareLinkCopied: "Ссылка для согласования скопирована",
+    shareLinkCreated: "Ссылка для клиента создана",
+    shareLinkRevoked: "Ссылка отозвана",
+    shareActionFailed: "Не удалось обновить ссылку. Попробуйте ещё раз.",
+    shareExpiresOn: (date: string) => `Действует до ${date}`,
+    clientFeedbackHeading: "Комментарий клиента",
+    applyClientFeedbackAi: "Применить правки клиента с ИИ",
+    applyingClientFeedbackAi: "Применяем правки…",
+    clientFeedbackApplied: "Карточка переписана по правкам клиента",
+    approvalPortalBadge: "Портал согласования",
+    approvalProgress: (approved: number, total: number) =>
+      `Согласовано ${approved} из ${total}`,
+    approvalAllApprovedBanner:
+      "Все карточки согласованы — спасибо! Ваш SMM-специалист сразу увидит обновлённый статус.",
+    approveAction: "Согласовать",
+    approvedState: "Согласовано",
+    requestChangesAction: "Нужны правки",
+    clientCommentLabel: "Комментарий для SMM-специалиста",
+    clientCommentPlaceholder:
+      "Что стоит поправить? Например: заменить скидку на 10%, сократить первый абзац…",
+    clientCommentRequired: "Напишите короткий комментарий с пожеланиями к правкам.",
+    submitChangesAction: "Отправить комментарий",
+    submittingReview: "Сохраняем…",
+    reviewSavedToast: "Ответ сохранён",
+    linkUnavailableTitle: "Ссылка недоступна или истекла",
+    linkUnavailableDescription:
+      "Срок действия этой ссылки истёк или доступ был закрыт. Попросите вашего SMM-специалиста отправить новую ссылку.",
+    poweredByBadge: "Создано в AI Marketing Workspace",
+    publicReviewErrors: {
+      invalid_json: "Некорректный запрос. Обновите страницу и попробуйте снова.",
+      validation_error:
+        "Добавьте комментарий (до 1000 символов), чтобы запросить правки.",
+      link_unavailable: "Эта ссылка недоступна или срок её действия истёк.",
+      item_not_found: "Карточка кампании не найдена.",
+      rate_limited: "Слишком много действий за короткое время — подождите пару минут.",
+      internal_error: "Не удалось сохранить ваш ответ. Попробуйте ещё раз.",
+    },
   },
 
   generateErrors: {
