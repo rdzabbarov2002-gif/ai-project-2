@@ -371,6 +371,57 @@ export const ru: Messages = {
     readFailed: "Не удалось прочитать этот сайт. Попробуйте ещё раз.",
     autofillTooMany:
       "За последний час автозаполнение использовалось много раз. Попробуйте позже или заполните поля сами.",
+    activeClientLabel: "Активный клиент",
+    switchClient: "Переключить клиента",
+    noClientYet: "Добавить клиента",
+    manageClients: "Управление клиентами",
+    newClientOption: "+ Новый клиент…",
+    clientsTitle: "Клиенты",
+    clientCount: (count: number, max: number) => `${count} / ${max}`,
+    clientCountUnlimited: (count: number) =>
+      plural("ru", count, {
+        one: "клиент",
+        few: "клиента",
+        many: "клиентов",
+        other: "клиента",
+      }),
+    addClient: "+ Добавить клиента",
+    newClientBadge: "Новый клиент",
+    creatingNewClient: "Создание нового профиля клиента",
+    cancelNewClient: "Отмена",
+    limitReached: (max: number) =>
+      `Ваш текущий тариф включает до ${plural("ru", max, { one: "профиля клиента", few: "профилей клиентов", many: "профилей клиентов", other: "профиля клиента" })}. Перейдите на тариф выше, чтобы добавить больше клиентов.`,
+    upgradeForMoreClients: "Перейти на тариф выше для новых клиентов →",
+    deleteClient: "Удалить клиента",
+    deletingClient: "Удаляем…",
+    confirmDeleteClient: (name: string) =>
+      `Удалить профиль клиента «${name}»? Созданные ранее генерации останутся в истории.`,
+    deleteFailed: "Не удалось удалить профиль клиента. Попробуйте ещё раз.",
+    notFound: "Профиль клиента не найден.",
+    brandBrainTitle: "Brand Brain (голос и правила бренда)",
+    brandBrainLead:
+      "Все ИИ-инструменты учитывают эти правила, чтобы попадать в стиль клиента, площадки и стоп-слова.",
+    primaryChannels: "Основные площадки",
+    primaryChannelsHelp: "Отметьте площадки, которые вы ведёте для этого клиента.",
+    channels: {
+      instagram: "Instagram",
+      reels_tiktok: "Reels / TikTok",
+      telegram: "Telegram",
+      whatsapp: "WhatsApp",
+      facebook: "Facebook",
+      linkedin: "LinkedIn",
+      youtube: "YouTube",
+      x: "X (Twitter)",
+    },
+    forbiddenWords: "Стоп-слова и штампы",
+    forbiddenWordsHelp:
+      "Слова, клише и формулировки через запятую или с новой строки, которые ИИ не должен использовать.",
+    forbiddenWordsPlaceholder:
+      "например: индивидуальный подход, высокое качество, ответили в директ",
+    examplePosts: "Примеры постов (референсы стиля)",
+    examplePostsHelp:
+      "Вставьте 2–3 удачных поста этого клиента — ИИ подстроится под их ритм, длину фраз и подачу.",
+    examplePostsPlaceholder: "Вставьте 2–3 примера постов, разделяя их пустой строкой…",
     websiteErrors: {
       "Enter your website address.": "Введите адрес сайта.",
       "That doesn't look like a website address.": "Это не похоже на адрес сайта.",

@@ -6,7 +6,7 @@
 -- `anon`, and `authenticated` with A's JWT claims.
 
 begin;
-select plan(60);
+select plan(64);
 
 -- ---------------------------------------------------------------- setup
 insert into auth.users (id, email) values
@@ -152,6 +152,25 @@ select throws_ok(
   $$ insert into public.company_profiles (user_id, name, usp)
      values ('aaaaaaaa-0000-4000-8000-000000000001', 'Long Co', repeat('x', 501)) $$,
   '23514', null, 'A cannot save a field longer than the form allows');
+select lives_ok(
+  $$ update public.company_profiles
+     set forbidden_words = 'synergy, game-changer',
+         example_posts = 'Fresh sourdough out of the oven at 8am.',
+         primary_channels = array['instagram', 'telegram']
+     where id = 'aaaaaaaa-0000-4000-8000-0000000000c1' $$,
+  'A can save Brand Brain fields on own company profile');
+select throws_ok(
+  $$ insert into public.company_profiles (user_id, name, forbidden_words)
+     values ('aaaaaaaa-0000-4000-8000-000000000001', 'Bad Forbidden', repeat('x', 1001)) $$,
+  '23514', null, 'A cannot exceed 1000 chars in forbidden_words');
+select throws_ok(
+  $$ insert into public.company_profiles (user_id, name, example_posts)
+     values ('aaaaaaaa-0000-4000-8000-000000000001', 'Bad Posts', repeat('x', 3001)) $$,
+  '23514', null, 'A cannot exceed 3000 chars in example_posts');
+select throws_ok(
+  $$ insert into public.company_profiles (user_id, name, primary_channels)
+     values ('aaaaaaaa-0000-4000-8000-000000000001', 'Bad Channels', array_fill('instagram'::text, array[11])) $$,
+  '23514', null, 'A cannot save more than 10 primary_channels');
 select lives_ok(
   $$ insert into public.company_profiles (user_id, name)
      select 'aaaaaaaa-0000-4000-8000-000000000001', 'A Co ' || n from generate_series(2, 20) n $$,

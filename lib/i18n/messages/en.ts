@@ -355,6 +355,52 @@ export const en = {
     readFailed: "We couldn't read that website. Please try again.",
     autofillTooMany:
       "You've used autofill a lot in the last hour. Please try again later, or fill in the fields yourself.",
+    activeClientLabel: "Active client",
+    switchClient: "Switch active client",
+    noClientYet: "Add client profile",
+    manageClients: "Manage client profiles",
+    newClientOption: "+ Add new client…",
+    clientsTitle: "Clients",
+    clientCount: (count: number, max: number) => `${count} / ${max}`,
+    clientCountUnlimited: (count: number) =>
+      plural("en", count, { one: "client", other: "clients" }),
+    addClient: "+ Add client",
+    newClientBadge: "New client",
+    creatingNewClient: "Creating a new client profile",
+    cancelNewClient: "Cancel",
+    limitReached: (max: number) =>
+      `Your current plan includes up to ${plural("en", max, { one: "client profile", other: "client profiles" })}. Upgrade your plan to add more clients.`,
+    upgradeForMoreClients: "Upgrade plan to add more clients →",
+    deleteClient: "Delete client",
+    deletingClient: "Deleting…",
+    confirmDeleteClient: (name: string) =>
+      `Delete client profile "${name}"? Existing generations will stay in history.`,
+    deleteFailed: "Couldn't delete this client profile. Please try again.",
+    notFound: "That client profile could not be found.",
+    brandBrainTitle: "Brand Brain (Voice & Guardrails)",
+    brandBrainLead:
+      "Every AI tool uses these rules to match this client's voice, target channels, and red lines.",
+    primaryChannels: "Primary social channels",
+    primaryChannelsHelp: "Select the channels you actively publish to for this client.",
+    channels: {
+      instagram: "Instagram",
+      reels_tiktok: "Reels / TikTok",
+      telegram: "Telegram",
+      whatsapp: "WhatsApp",
+      facebook: "Facebook",
+      linkedin: "LinkedIn",
+      youtube: "YouTube",
+      x: "X (Twitter)",
+    },
+    forbiddenWords: "Forbidden words & clichés",
+    forbiddenWordsHelp:
+      "Comma- or line-separated words and phrases the AI must never use for this client.",
+    forbiddenWordsPlaceholder:
+      "e.g. synergy, game-changer, best prices in town, DM for price",
+    examplePosts: "Style reference posts",
+    examplePostsHelp:
+      "Paste 2–3 real posts from this client so the AI mirrors their rhythm, sentence length, and formatting.",
+    examplePostsPlaceholder: "Paste 2–3 sample posts separated by a blank line…",
     /** lib/profile-autofill's messages, where a translation exists. */
     websiteErrors: {} as Record<string, string>,
   },

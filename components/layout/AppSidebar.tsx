@@ -3,6 +3,7 @@ import { Logo } from "./Logo";
 import { NavLink } from "./NavLink";
 import { ThemeToggle } from "./ThemeToggle";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { ActiveClientSwitcher, type ClientSwitcherItem } from "./ActiveClientSwitcher";
 import { getMessages } from "@/lib/i18n/server";
 
 export const APP_NAV = [
@@ -18,12 +19,23 @@ export const APP_NAV = [
  * Signed-in navigation for tablet/desktop (architecture doc §7: "sidebar
  * on desktop/tablet"). Hidden below `md`, where MobileTabBar takes over.
  */
-export async function AppSidebar({ email }: { email: string }) {
+export async function AppSidebar({
+  email,
+  clients = [],
+  activeClientId = null,
+}: {
+  email: string;
+  clients?: ClientSwitcherItem[];
+  activeClientId?: string | null;
+}) {
   const t = await getMessages();
   return (
     <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-ink-200 bg-surface p-4 md:flex">
       <Logo href="/dashboard" />
-      <nav aria-label={t.nav.main} className="mt-8 flex flex-col gap-1">
+      <div className="mt-5">
+        <ActiveClientSwitcher clients={clients} activeClientId={activeClientId} />
+      </div>
+      <nav aria-label={t.nav.main} className="mt-5 flex flex-col gap-1">
         {APP_NAV.map((item) => (
           <NavLink
             key={item.href}

@@ -6,6 +6,18 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/supabase/auth";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { resolvePlanLimits } from "@/lib/generation/plan";
+import {
+  clearActiveClientCookie,
+  isValidUuid,
+  readActiveClientCookie,
+  setActiveClientCookie,
+} from "@/lib/company-profiles/active";
+import {
+  MAX_PRIMARY_CHANNELS,
+  normalizePrimaryChannels,
+  PRIMARY_CHANNEL_SLUGS,
+} from "@/lib/company-profiles/channels";
 import { isOverRateLimit } from "@/lib/limits/rateLimit";
 import {
   fetchWebsiteSummary,
@@ -18,22 +30,8 @@ import {
 import { logger } from "@/lib/logger";
 
 /**
- * The only validation layer for this form — no parallel check in the
- * client component, no second schema anywhere else. The client component
- * relies on native HTML constraints (`required`, `maxLength`) purely for
- * immediate typing feedback; the authoritative check, the one that can't
- * be bypassed, is this one, same principle as every other write path in
- * the project (Stage 5's /api/generate, Stage 6's ToolRunner client-side
- * required-field check being explicitly non-authoritative).
- *
- * Field set and constraints mirror `GuestCompanyProfileDraft`
- * (lib/guest-session/types.ts) — the same six fields Stage 11's merge
- * already writes into this same table. Not reused directly as a type
- * here because that interface has no length limits (it was never meant
- * to gate a write, only to shape a draft) — this schema is the first
- * place those fields get real, enforced constraints, which is new to
- * Stage 12 by necessity (nothing before this wrote to company_profiles
- * from untrusted form input).
+ * Authoritative server-side validation for `company_profiles` writes,
+ * matching migration 0026 & 0029 database constraints.
  */
 const CompanyProfileSchema = z.object({
   id: z.string().uuid().optional(),
@@ -43,11 +41,20 @@ const CompanyProfileSchema = z.object({
   targetAudience: z.string().trim().max(500).optional(),
   usp: z.string().trim().max(500).optional(),
   websiteUrl: z.string().trim().max(300).optional(),
+  forbiddenWords: z.string().trim().max(1000).optional(),
+  examplePosts: z.string().trim().max(3000).optional(),
+  primaryChannels: z.array(z.enum(PRIMARY_CHANNEL_SLUGS)).max(MAX_PRIMARY_CHANNELS),
 });
 
 export interface CompanyProfileFormState {
   error: string | null;
   success: boolean;
+  profileId?: string;
+}
+
+export interface SwitchOrDeleteProfileResult {
+  error: string | null;
+  activeId?: string | null;
 }
 
 function emptyToUndefined(value: FormDataEntryValue | null): string | undefined {
@@ -55,28 +62,8 @@ function emptyToUndefined(value: FormDataEntryValue | null): string | undefined 
   return str === "" ? undefined : str;
 }
 
-/**
- * Create-or-update in one action, branching on whether the form carried
- * an existing profile's `id` (set by the page from its own read — see
- * page.tsx) — not on a separate "does a profile exist" lookup here, which
- * would just be re-deriving what the page already determined moments
- * earlier. Targets the update by `id`, not by `user_id`: `company_profiles`
- * deliberately allows more than one row per user (Stage 3, for future
- * agency use) — updating by `user_id` alone would silently overwrite
- * every profile the user has, not just the one this form is editing.
- * RLS (`auth.uid() = user_id` on both the update's USING and the
- * insert's WITH CHECK, migration 0004) is the backstop even if `id` were
- * tampered with client-side — it scopes both paths to rows this user
- * actually owns regardless.
- */
-export async function saveCompanyProfile(
-  _prevState: CompanyProfileFormState,
-  formData: FormData,
-): Promise<CompanyProfileFormState> {
-  const user = await requireUser();
-  const t = await getMessages();
-
-  const parsed = CompanyProfileSchema.safeParse({
+function parseProfileFormData(formData: FormData) {
+  return CompanyProfileSchema.safeParse({
     id: emptyToUndefined(formData.get("id")),
     name: emptyToUndefined(formData.get("name")) ?? "",
     niche: emptyToUndefined(formData.get("niche")),
@@ -84,11 +71,80 @@ export async function saveCompanyProfile(
     targetAudience: emptyToUndefined(formData.get("targetAudience")),
     usp: emptyToUndefined(formData.get("usp")),
     websiteUrl: emptyToUndefined(formData.get("websiteUrl")),
+    forbiddenWords: emptyToUndefined(formData.get("forbiddenWords")),
+    examplePosts: emptyToUndefined(formData.get("examplePosts")),
+    primaryChannels: normalizePrimaryChannels(formData.getAll("primaryChannels")),
   });
+}
 
+function toDbRow(
+  userId: string,
+  fields: Omit<z.infer<typeof CompanyProfileSchema>, "id">,
+) {
+  return {
+    user_id: userId,
+    name: fields.name,
+    niche: fields.niche ?? null,
+    tone_of_voice: fields.toneOfVoice ?? null,
+    target_audience: fields.targetAudience ?? null,
+    usp: fields.usp ?? null,
+    website_url: fields.websiteUrl ?? null,
+    forbidden_words: fields.forbiddenWords ?? null,
+    example_posts: fields.examplePosts ?? null,
+    primary_channels: fields.primaryChannels,
+  };
+}
+
+function revalidateClientViews() {
+  revalidatePath("/", "layout");
+  revalidatePath("/profile");
+  revalidatePath("/dashboard");
+}
+
+/**
+ * Switches the signed-in user's active client (`active_client_id` cookie)
+ * after verifying that `profileId` belongs to `user.id`.
+ */
+export async function setActiveCompanyProfile(
+  profileId: string,
+): Promise<SwitchOrDeleteProfileResult> {
+  const user = await requireUser();
+  const t = await getMessages();
+
+  if (!isValidUuid(profileId)) {
+    return { error: t.profile.notFound };
+  }
+
+  const supabase = await createClient();
+  const { data } = await supabase
+    .from("company_profiles")
+    .select("id")
+    .eq("id", profileId)
+    .eq("user_id", user.id)
+    .maybeSingle();
+
+  if (!data) {
+    return { error: t.profile.notFound };
+  }
+
+  await setActiveClientCookie(data.id);
+  revalidateClientViews();
+  return { error: null, activeId: data.id };
+}
+
+/**
+ * Creates a new client profile while enforcing `plan_limits.max_company_profiles`
+ * (`null` = unlimited). Sets the newly created profile as the active client.
+ */
+export async function createCompanyProfile(
+  _prevState: CompanyProfileFormState,
+  formData: FormData,
+): Promise<CompanyProfileFormState> {
+  const user = await requireUser();
+  const t = await getMessages();
+
+  const parsed = parseProfileFormData(formData);
   if (!parsed.success) {
-    // The one rule a person can break here is the missing name; the rest
-    // (lengths) the form's own limits already prevent.
     const nameMissing = parsed.error.issues.some((issue) => issue.path[0] === "name");
     return {
       error: nameMissing ? t.profile.nameRequired : t.common.invalidInput,
@@ -97,36 +153,147 @@ export async function saveCompanyProfile(
   }
 
   const supabase = await createClient();
-  const { id, ...fields } = parsed.data;
+  const [planLimits, { count: existingCount }] = await Promise.all([
+    resolvePlanLimits(supabase, { type: "user", userId: user.id }),
+    supabase
+      .from("company_profiles")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", user.id),
+  ]);
 
-  const row = {
-    user_id: user.id,
-    name: fields.name,
-    niche: fields.niche ?? null,
-    tone_of_voice: fields.toneOfVoice ?? null,
-    target_audience: fields.targetAudience ?? null,
-    usp: fields.usp ?? null,
-    website_url: fields.websiteUrl ?? null,
-  };
+  if (
+    planLimits.maxCompanyProfiles !== null &&
+    (existingCount ?? 0) >= planLimits.maxCompanyProfiles
+  ) {
+    return {
+      error: t.profile.limitReached(planLimits.maxCompanyProfiles),
+      success: false,
+    };
+  }
 
-  const { error } = id
-    ? await supabase.from("company_profiles").update(row).eq("id", id)
-    : await supabase.from("company_profiles").insert(row);
+  const { id: _ignored, ...fields } = parsed.data;
+  const { data: created, error } = await supabase
+    .from("company_profiles")
+    .insert(toDbRow(user.id, fields))
+    .select("id")
+    .single();
 
-  if (error) {
-    logger.error("profile: save failed", { error });
+  if (error || !created) {
+    logger.error("profile: create failed", { error });
     return { error: t.profile.saveFailed, success: false };
   }
 
-  // First mutation of Server Component-displayed data via a Server Action
-  // that doesn't also redirect() (login/register, Stage 2, redirect —
-  // which forces a fresh render on its own; this form stays on the page).
-  // Without this, a reload right after saving could show stale data, and
-  // — more importantly for correctness — the next save wouldn't yet see
-  // an `id` from a fresh read if the user never navigates away.
-  revalidatePath("/profile");
+  await setActiveClientCookie(created.id);
+  revalidateClientViews();
+  return { error: null, success: true, profileId: created.id };
+}
 
-  return { error: null, success: true };
+/** Updates an existing client profile owned by the signed-in user. */
+export async function updateCompanyProfile(
+  _prevState: CompanyProfileFormState,
+  formData: FormData,
+): Promise<CompanyProfileFormState> {
+  const user = await requireUser();
+  const t = await getMessages();
+
+  const parsed = parseProfileFormData(formData);
+  if (!parsed.success) {
+    const nameMissing = parsed.error.issues.some((issue) => issue.path[0] === "name");
+    return {
+      error: nameMissing ? t.profile.nameRequired : t.common.invalidInput,
+      success: false,
+    };
+  }
+  if (!parsed.data.id) {
+    return { error: t.profile.notFound, success: false };
+  }
+
+  const supabase = await createClient();
+  const { id, ...fields } = parsed.data;
+  const { data: updated, error } = await supabase
+    .from("company_profiles")
+    .update(toDbRow(user.id, fields))
+    .eq("id", id)
+    .eq("user_id", user.id)
+    .select("id")
+    .maybeSingle();
+
+  if (error) {
+    logger.error("profile: update failed", { error });
+    return { error: t.profile.saveFailed, success: false };
+  }
+  if (!updated) {
+    return { error: t.profile.notFound, success: false };
+  }
+
+  await setActiveClientCookie(updated.id);
+  revalidateClientViews();
+  return { error: null, success: true, profileId: updated.id };
+}
+
+/**
+ * Create-or-update dispatcher used by both `/profile` and `OnboardingWizard`:
+ * updates when `id` is present, otherwise creates (enforcing `max_company_profiles`).
+ */
+export async function saveCompanyProfile(
+  prevState: CompanyProfileFormState,
+  formData: FormData,
+): Promise<CompanyProfileFormState> {
+  const id = emptyToUndefined(formData.get("id"));
+  return id
+    ? updateCompanyProfile(prevState, formData)
+    : createCompanyProfile(prevState, formData);
+}
+
+/**
+ * Deletes a client profile owned by the signed-in user. If it was the
+ * active client, reassigns the cookie to the most recently updated remaining
+ * profile — or clears it when none remain.
+ */
+export async function deleteCompanyProfile(
+  profileId: string,
+): Promise<SwitchOrDeleteProfileResult> {
+  const user = await requireUser();
+  const t = await getMessages();
+
+  if (!isValidUuid(profileId)) {
+    return { error: t.profile.notFound };
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("company_profiles")
+    .delete()
+    .eq("id", profileId)
+    .eq("user_id", user.id);
+
+  if (error) {
+    logger.error("profile: delete failed", { error });
+    return { error: t.profile.deleteFailed };
+  }
+
+  const currentCookie = await readActiveClientCookie();
+  let nextActiveId: string | null = currentCookie;
+  if (!currentCookie || currentCookie === profileId) {
+    const { data: nextProfile } = await supabase
+      .from("company_profiles")
+      .select("id")
+      .eq("user_id", user.id)
+      .order("updated_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (nextProfile) {
+      await setActiveClientCookie(nextProfile.id);
+      nextActiveId = nextProfile.id;
+    } else {
+      await clearActiveClientCookie();
+      nextActiveId = null;
+    }
+  }
+
+  revalidateClientViews();
+  return { error: null, activeId: nextActiveId };
 }
 
 /** Per person: plenty to try a few addresses, not a way to run up AI costs. */
@@ -140,17 +307,6 @@ export interface AutofillResult {
   source?: "ai" | "metadata";
 }
 
-/**
- * Stage 12 — "autofill by URL" (architecture doc §9). Returns suggested
- * values only; nothing is written here. The form (onboarding wizard or
- * /profile) shows them for review and saves through saveCompanyProfile
- * above, so that action stays the one validated write path.
- *
- * Signed-in only (requireUser): it makes an outbound request and an AI
- * call on the server's behalf — which no plan's monthly allowance counts,
- * so it has a limit of its own per person. The URL is untrusted input —
- * see lib/profile-autofill/fetchWebsite.ts for the SSRF handling.
- */
 export async function autofillCompanyProfile(url: string): Promise<AutofillResult> {
   const user = await requireUser();
   const t = await getMessages();

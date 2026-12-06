@@ -14,6 +14,7 @@ export interface PlanLimits {
   planSlug: "free" | "pro" | "enterprise";
   maxGenerationsPerMonth: number | null; // null = unlimited
   maxSavedResults: number | null;
+  maxCompanyProfiles: number | null; // null = unlimited
   allowedToolSlugs: "all" | string[];
   allowedAiModels: "all" | AIProviderName[];
   /** Whether templates flagged `is_premium` are included (migration 0016). */
@@ -31,6 +32,7 @@ const FAIL_CLOSED_LIMITS: PlanLimits = {
   planSlug: FREE_PLAN_SLUG,
   maxGenerationsPerMonth: 0,
   maxSavedResults: 0,
+  maxCompanyProfiles: 0,
   allowedToolSlugs: [],
   allowedAiModels: [],
   premiumTemplates: false,
@@ -54,7 +56,7 @@ export async function resolvePlanLimits(
   const { data, error } = await supabase
     .from("plans")
     .select(
-      "slug, plan_limits(max_generations_per_month, max_saved_results, allowed_tool_ids, allowed_ai_models, premium_templates)",
+      "slug, plan_limits(max_generations_per_month, max_saved_results, max_company_profiles, allowed_tool_ids, allowed_ai_models, premium_templates)",
     )
     .eq("slug", planSlug)
     .single();
@@ -70,6 +72,7 @@ export async function resolvePlanLimits(
     | {
         max_generations_per_month: number | null;
         max_saved_results: number | null;
+        max_company_profiles?: number | null;
         allowed_tool_ids: unknown;
         allowed_ai_models: unknown;
         premium_templates: boolean | null;
@@ -77,6 +80,7 @@ export async function resolvePlanLimits(
     | Array<{
         max_generations_per_month: number | null;
         max_saved_results: number | null;
+        max_company_profiles?: number | null;
         allowed_tool_ids: unknown;
         allowed_ai_models: unknown;
         premium_templates: boolean | null;
@@ -90,6 +94,8 @@ export async function resolvePlanLimits(
     planSlug: data.slug as "free" | "pro" | "enterprise",
     maxGenerationsPerMonth: limits.max_generations_per_month,
     maxSavedResults: limits.max_saved_results,
+    maxCompanyProfiles:
+      limits.max_company_profiles === undefined ? 1 : limits.max_company_profiles,
     allowedToolSlugs: normalizeSlugList(limits.allowed_tool_ids),
     allowedAiModels: normalizeSlugList(limits.allowed_ai_models) as
       "all" | AIProviderName[],

@@ -2,15 +2,24 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/supabase/database.types";
 import type { GuestCompanyProfileDraft } from "@/lib/guest-session/types";
+import {
+  COMPANY_PROFILE_SELECT,
+  getActiveCompanyProfile,
+  type CompanyProfileRecord,
+} from "@/lib/company-profiles/active";
 import type { Identity } from "./identity";
 
 /**
- * Provider-agnostic shape every tool's prompt gets built from — same shape
- * whether it came from a real `company_profiles` row or a guest's
- * localStorage-backed draft, so `lib/generation/prompt.ts` doesn't need to
- * know which one it's looking at.
+ * Provider-agnostic shape every tool's prompt gets built from — same base
+ * shape whether it came from a real `company_profiles` row or a guest's
+ * localStorage-backed draft, extended with the SMM Brand Brain fields
+ * (migration 0029) when resolved from an authenticated client profile.
  */
-export type CompanyContext = GuestCompanyProfileDraft;
+export interface CompanyContext extends GuestCompanyProfileDraft {
+  forbiddenWords?: string;
+  examplePosts?: string;
+  primaryChannels?: string[];
+}
 
 export interface CompanyContextResult {
   companyProfileId: string | null;
@@ -35,19 +44,29 @@ export async function resolveCompanyContext(params: {
     return { companyProfileId: null, context: params.identity.companyProfileDraft };
   }
 
-  let query = params.userClient
-    .from("company_profiles")
-    .select("id, name, niche, tone_of_voice, target_audience, usp, website_url")
-    .eq("user_id", params.identity.userId);
-
-  // RLS (migration 0004) already scopes every row to auth.uid() = user_id
-  // regardless of which id is requested — a caller passing another user's
-  // companyProfileId simply gets no row back, not another user's data.
-  query = params.requestedCompanyProfileId
-    ? query.eq("id", params.requestedCompanyProfileId)
-    : query.order("updated_at", { ascending: false });
-
-  const { data } = await query.limit(1).maybeSingle();
+  let data: CompanyProfileRecord | null = null;
+  if (params.requestedCompanyProfileId) {
+    // RLS (migration 0004) scopes every row to auth.uid() = user_id
+    // regardless of which id is requested — passing another user's id
+    // simply yields null.
+    const { data: explicit } = await params.userClient
+      .from("company_profiles")
+      .select(COMPANY_PROFILE_SELECT)
+      .eq("user_id", params.identity.userId)
+      .eq("id", params.requestedCompanyProfileId)
+      .limit(1)
+      .maybeSingle();
+    data = explicit
+      ? {
+          ...explicit,
+          primary_channels: Array.isArray(explicit.primary_channels)
+            ? explicit.primary_channels
+            : [],
+        }
+      : null;
+  } else {
+    data = await getActiveCompanyProfile(params.userClient, params.identity.userId);
+  }
 
   if (!data) return { companyProfileId: null, context: null };
 
@@ -60,6 +79,10 @@ export async function resolveCompanyContext(params: {
       targetAudience: data.target_audience ?? undefined,
       usp: data.usp ?? undefined,
       websiteUrl: data.website_url ?? undefined,
+      forbiddenWords: data.forbidden_words ?? undefined,
+      examplePosts: data.example_posts ?? undefined,
+      primaryChannels:
+        data.primary_channels.length > 0 ? data.primary_channels : undefined,
     },
   };
 }

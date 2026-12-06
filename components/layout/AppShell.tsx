@@ -6,22 +6,27 @@ import { Logo } from "./Logo";
 import { ThemeToggle } from "./ThemeToggle";
 import { LegalLinks } from "./LegalLinks";
 import { LanguageSwitcher } from "./LanguageSwitcher";
+import { ActiveClientSwitcher, type ClientSwitcherItem } from "./ActiveClientSwitcher";
+import { createClient } from "@/lib/supabase/server";
+import {
+  listUserCompanyProfiles,
+  readActiveClientCookie,
+  resolveActiveProfileFromList,
+} from "@/lib/company-profiles/active";
 import { getMessages } from "@/lib/i18n/server";
 
 /**
  * The one responsive navigation frame (architecture doc §7): guests get
  * the top menu (on phones: a one-row header and the bottom tab bar);
  * signed-in users get a sidebar on tablet/desktop and a top bar + bottom
- * tab bar on phones. Used by the (guest) and (auth) route
- * group layouts, which already know who the visitor is — this component
- * does no data fetching. The footer (LegalLinks) is on every page; signed
- * in, it also links to the feedback form.
+ * tab bar on phones, including the Active Client Switcher across every
+ * page.
  */
 export async function AppShell({
   user,
   children,
 }: {
-  user: { email?: string } | null;
+  user: { id?: string; email?: string } | null;
   children: ReactNode;
 }) {
   const t = await getMessages();
@@ -48,17 +53,45 @@ export async function AppShell({
     );
   }
 
+  let clients: ClientSwitcherItem[] = [];
+  let activeClientId: string | null = null;
+  if (user.id) {
+    try {
+      const supabase = await createClient();
+      const [profiles, cookieId] = await Promise.all([
+        listUserCompanyProfiles(supabase, user.id),
+        readActiveClientCookie(),
+      ]);
+      clients = profiles.map((profile) => ({ id: profile.id, name: profile.name }));
+      activeClientId = resolveActiveProfileFromList(clients, cookieId)?.id ?? null;
+    } catch {
+      clients = [];
+      activeClientId = null;
+    }
+  }
+
   return (
     <div className="md:flex">
       {skipLink}
-      <AppSidebar email={user.email ?? ""} />
+      <AppSidebar
+        email={user.email ?? ""}
+        clients={clients}
+        activeClientId={activeClientId}
+      />
       <div className="min-w-0 flex-1 pb-24 md:pb-0">
-        <header className="flex items-center justify-between border-b border-ink-200 bg-surface px-4 py-3 md:hidden">
-          <Logo href="/dashboard" compact />
-          <div className="flex items-center gap-1.5">
-            <LanguageSwitcher />
-            <ThemeToggle />
+        <header className="space-y-2 border-b border-ink-200 bg-surface px-4 py-2.5 md:hidden">
+          <div className="flex items-center justify-between gap-2">
+            <Logo href="/dashboard" compact />
+            <div className="flex items-center gap-1.5">
+              <LanguageSwitcher />
+              <ThemeToggle />
+            </div>
           </div>
+          <ActiveClientSwitcher
+            clients={clients}
+            activeClientId={activeClientId}
+            compact
+          />
         </header>
         <div id="content">{children}</div>
         <footer className="px-4 py-8">

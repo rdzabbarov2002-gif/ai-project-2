@@ -7,6 +7,7 @@ const freeRow = {
   plan_limits: {
     max_generations_per_month: 20,
     max_saved_results: 20,
+    max_company_profiles: 1,
     allowed_tool_ids: ["ad-generator"],
     allowed_ai_models: ["claude"],
     premium_templates: false,
@@ -26,6 +27,7 @@ describe("resolvePlanLimits", () => {
           plan_limits: {
             ...freeRow.plan_limits,
             max_generations_per_month: 500,
+            max_company_profiles: 3,
             allowed_tool_ids: "all",
             premium_templates: true,
           },
@@ -36,6 +38,7 @@ describe("resolvePlanLimits", () => {
       planSlug: "pro",
       maxGenerationsPerMonth: 500,
       maxSavedResults: 20,
+      maxCompanyProfiles: 3,
       allowedToolSlugs: "all",
       allowedAiModels: ["claude"],
       premiumTemplates: true,
