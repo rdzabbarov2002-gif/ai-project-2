@@ -6,7 +6,7 @@
 -- `anon`, and `authenticated` with A's JWT claims.
 
 begin;
-select plan(79);
+select plan(83);
 
 -- ---------------------------------------------------------------- setup
 insert into auth.users (id, email) values
@@ -237,6 +237,10 @@ delete from public.campaigns where id = 'bbbbbbbb-0000-4000-8000-0000000000d2';
 delete from public.campaign_items where id = 'bbbbbbbb-0000-4000-8000-0000000000d4';
 select throws_ok('update public.campaigns set input_tokens = 0', '42501', null,
   'A cannot tamper with campaign token counters');
+select throws_ok('update public.campaigns set share_token = repeat(''a'', 48)', '42501', null,
+  'A cannot forge or overwrite campaign share_token directly');
+select throws_ok('update public.campaigns set share_enabled = true', '42501', null,
+  'A cannot toggle campaign share_enabled directly');
 select throws_ok('update public.campaign_items set client_comment = ''forged''', '42501', null,
   'A cannot tamper with campaign_items client_comment');
 select throws_ok(
@@ -338,6 +342,17 @@ select is(
 select is(
   (select body || ':' || status from public.campaign_items where id = 'bbbbbbbb-0000-4000-8000-0000000000d4'),
   'Body B:draft', 'A can neither edit nor delete B''s campaign item');
+select throws_ok(
+  $$ update public.campaigns set share_token = 'short-token'
+     where id = 'aaaaaaaa-0000-4000-8000-0000000000d1' $$,
+  '23514', null, 'share_token shorter than 32 chars is rejected');
+select lives_ok(
+  $$ update public.campaigns
+     set share_token = repeat('f', 48),
+         share_enabled = true,
+         share_expires_at = now() + interval '30 days'
+     where id = 'aaaaaaaa-0000-4000-8000-0000000000d1' $$,
+  'service role can set a valid 48-char share_token');
 select is(
   (select is_favorite from public.generations where id = 'aaaaaaaa-0000-4000-8000-0000000000a1'),
   true, 'A can favorite their own generation');

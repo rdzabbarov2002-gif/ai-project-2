@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -36,11 +36,16 @@ export function CampaignItemCard({
   const [showRegenerate, setShowRegenerate] = useState(false);
   const [instruction, setInstruction] = useState("");
   const [regenerating, setRegenerating] = useState(false);
+  const [applyingFeedback, setApplyingFeedback] = useState(false);
   const [copied, setCopied] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [isSaving, startSaveTransition] = useTransition();
   const [isToggling, startToggleTransition] = useTransition();
+
+  useEffect(() => {
+    setItem(initialItem);
+  }, [initialItem]);
 
   const channelLabel =
     (t.campaigns.channels as Record<string, string>)[item.channel] ?? item.channel;
@@ -49,6 +54,9 @@ export function CampaignItemCard({
     (t.campaigns.status as Record<string, string>)[item.status] ?? item.status;
 
   const isApproved = item.status === "approved";
+  const isChangesRequested = item.status === "changes_requested";
+  const hasClientFeedback =
+    isChangesRequested && Boolean(item.client_comment && item.client_comment.trim());
 
   async function handleCopy() {
     const parts = [item.title, item.body, item.cta].filter((part): part is string =>
@@ -111,17 +119,26 @@ export function CampaignItemCard({
     });
   }
 
-  async function handleRegenerate(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function runCardRegeneration(
+    customInstruction: string | undefined,
+    fromClientFeedback: boolean,
+  ) {
     setActionError(null);
-    setRegenerating(true);
+    if (fromClientFeedback) {
+      setApplyingFeedback(true);
+    } else {
+      setRegenerating(true);
+    }
+
     try {
       const response = await fetch("/api/agent/campaign/regenerate-item", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           itemId: item.id,
-          ...(instruction.trim() ? { instruction: instruction.trim() } : {}),
+          ...(customInstruction && customInstruction.trim()
+            ? { instruction: customInstruction.trim() }
+            : {}),
         }),
       });
       const payload = (await response.json().catch(() => null)) as {
@@ -134,6 +151,7 @@ export function CampaignItemCard({
         setActionError(message);
         toast(message, "error");
         setRegenerating(false);
+        setApplyingFeedback(false);
         return;
       }
 
@@ -145,14 +163,33 @@ export function CampaignItemCard({
       setInstruction("");
       setShowRegenerate(false);
       setRegenerating(false);
-      toast(t.campaigns.cardRegenerated, "success");
+      setApplyingFeedback(false);
+      toast(
+        fromClientFeedback
+          ? t.campaigns.clientFeedbackApplied
+          : t.campaigns.cardRegenerated,
+        "success",
+      );
       router.refresh();
     } catch {
       setActionError(t.runner.network);
       toast(t.runner.network, "error");
       setRegenerating(false);
+      setApplyingFeedback(false);
     }
   }
+
+  async function handleRegenerate(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    await runCardRegeneration(instruction, false);
+  }
+
+  async function handleApplyClientFeedback() {
+    if (!item.client_comment?.trim()) return;
+    await runCardRegeneration(item.client_comment, true);
+  }
+
+  const isWorking = regenerating || applyingFeedback;
 
   return (
     <Card className="space-y-3">
@@ -164,8 +201,36 @@ export function CampaignItemCard({
           <Badge tone="accent">{channelLabel}</Badge>
           <span className="text-xs text-ink-600">{item.format}</span>
         </div>
-        <Badge tone={isApproved ? "accent" : "neutral"}>{statusLabel}</Badge>
+        <Badge tone={isApproved ? "accent" : isChangesRequested ? "upgrade" : "neutral"}>
+          {statusLabel}
+        </Badge>
       </div>
+
+      {hasClientFeedback && !editing && (
+        <div className="space-y-2.5 rounded-md border border-ink-200 bg-upgrade-subtle p-3">
+          <div className="space-y-1">
+            <p className="text-xs font-semibold text-upgrade-ink">
+              {t.campaigns.clientFeedbackHeading}
+            </p>
+            <p className="whitespace-pre-wrap break-words text-xs text-upgrade-ink">
+              {item.client_comment}
+            </p>
+          </div>
+          <div>
+            <Button
+              type="button"
+              variant="primary"
+              disabled={isWorking}
+              onClick={() => void handleApplyClientFeedback()}
+              className="px-3 py-1.5 text-xs"
+            >
+              {applyingFeedback
+                ? t.campaigns.applyingClientFeedbackAi
+                : t.campaigns.applyClientFeedbackAi}
+            </Button>
+          </div>
+        </div>
+      )}
 
       {editing ? (
         <form onSubmit={handleSaveEdit} className="space-y-3">
@@ -301,7 +366,7 @@ export function CampaignItemCard({
                 onChange={(e) => setInstruction(e.target.value)}
                 maxLength={500}
                 placeholder={t.campaigns.regenerateInstructionPlaceholder}
-                disabled={regenerating}
+                disabled={isWorking}
               />
               {actionError && (
                 <p role="alert" className="text-xs text-danger">
@@ -309,7 +374,7 @@ export function CampaignItemCard({
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
-                <Button type="submit" disabled={regenerating}>
+                <Button type="submit" disabled={isWorking}>
                   {regenerating
                     ? t.campaigns.regeneratingCard
                     : t.campaigns.runRegenerate}
@@ -317,7 +382,7 @@ export function CampaignItemCard({
                 <Button
                   type="button"
                   variant="secondary"
-                  disabled={regenerating}
+                  disabled={isWorking}
                   onClick={() => {
                     setShowRegenerate(false);
                     setActionError(null);
@@ -327,6 +392,12 @@ export function CampaignItemCard({
                 </Button>
               </div>
             </form>
+          )}
+
+          {!showRegenerate && actionError && (
+            <p role="alert" className="text-xs text-danger">
+              {actionError}
+            </p>
           )}
 
           <div className="flex flex-wrap gap-2 pt-1">
@@ -349,7 +420,7 @@ export function CampaignItemCard({
             <Button
               type="button"
               variant="secondary"
-              disabled={regenerating}
+              disabled={isWorking}
               onClick={() => {
                 setActionError(null);
                 setShowRegenerate((prev) => !prev);
@@ -361,7 +432,7 @@ export function CampaignItemCard({
             <Button
               type="button"
               variant={isApproved ? "secondary" : "primary"}
-              disabled={isToggling}
+              disabled={isToggling || isWorking}
               onClick={handleToggleStatus}
               className="px-3 py-1.5 text-xs"
             >

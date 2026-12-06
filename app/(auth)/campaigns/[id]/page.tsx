@@ -5,8 +5,10 @@ import { isValidUuid } from "@/lib/company-profiles/active";
 import { firstEmbed, type Embed } from "@/lib/supabase/embed";
 import { getLocale, getMessages } from "@/lib/i18n/server";
 import { INTL_LOCALE } from "@/lib/i18n/config";
+import { getSiteUrl } from "@/lib/site-url";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
+import { CampaignSharePanel } from "@/components/campaigns/CampaignSharePanel";
 import { CampaignItemCard } from "@/components/campaigns/CampaignItemCard";
 
 export default async function CampaignDetailPage(props: {
@@ -14,7 +16,11 @@ export default async function CampaignDetailPage(props: {
 }) {
   const params = await props.params;
   const user = await requireUser();
-  const [locale, t] = await Promise.all([getLocale(), getMessages()]);
+  const [locale, t, siteOrigin] = await Promise.all([
+    getLocale(),
+    getMessages(),
+    getSiteUrl(),
+  ]);
 
   if (!isValidUuid(params.id)) {
     return (
@@ -33,7 +39,7 @@ export default async function CampaignDetailPage(props: {
       supabase
         .from("campaigns")
         .select(
-          "id, title, goal, status, days_count, editor_notes, created_at, company_profiles(name)",
+          "id, title, goal, status, days_count, editor_notes, share_token, share_enabled, share_expires_at, created_at, company_profiles(name)",
         )
         .eq("id", params.id)
         .eq("user_id", user.id)
@@ -108,6 +114,15 @@ export default async function CampaignDetailPage(props: {
           </time>
         </div>
       </header>
+
+      <CampaignSharePanel
+        campaignId={campaign.id}
+        initialShareEnabled={campaign.share_enabled}
+        initialShareToken={campaign.share_token}
+        initialShareExpiresAt={campaign.share_expires_at}
+        siteOrigin={siteOrigin}
+        locale={locale}
+      />
 
       <Card className="space-y-1.5">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-ink-600">

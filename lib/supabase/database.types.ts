@@ -64,13 +64,13 @@ isOneToOne: false
                   ]
                 },"campaigns": {
                   Row: {
-                    "ai_model": string | null,"ai_provider": string | null,"company_profile_id": string | null,"created_at": string,"days_count": number,"editor_notes": string | null,"goal": string,"id": string,"input_tokens": number | null,"output_tokens": number | null,"status": string,"title": string,"updated_at": string,"user_id": string
+                    "ai_model": string | null,"ai_provider": string | null,"company_profile_id": string | null,"created_at": string,"days_count": number,"editor_notes": string | null,"goal": string,"id": string,"input_tokens": number | null,"output_tokens": number | null,"share_enabled": boolean,"share_expires_at": string | null,"share_token": string | null,"status": string,"title": string,"updated_at": string,"user_id": string
                   }
                   Insert: {
-                    "ai_model"?: string | null,"ai_provider"?: string | null,"company_profile_id"?: string | null,"created_at"?: string,"days_count"?: number,"editor_notes"?: string | null,"goal": string,"id"?: string,"input_tokens"?: number | null,"output_tokens"?: number | null,"status"?: string,"title": string,"updated_at"?: string,"user_id": string
+                    "ai_model"?: string | null,"ai_provider"?: string | null,"company_profile_id"?: string | null,"created_at"?: string,"days_count"?: number,"editor_notes"?: string | null,"goal": string,"id"?: string,"input_tokens"?: number | null,"output_tokens"?: number | null,"share_enabled"?: boolean,"share_expires_at"?: string | null,"share_token"?: string | null,"status"?: string,"title": string,"updated_at"?: string,"user_id": string
                   }
                   Update: {
-                    "ai_model"?: string | null,"ai_provider"?: string | null,"company_profile_id"?: string | null,"created_at"?: string,"days_count"?: number,"editor_notes"?: string | null,"goal"?: string,"id"?: string,"input_tokens"?: number | null,"output_tokens"?: number | null,"status"?: string,"title"?: string,"updated_at"?: string,"user_id"?: string
+                    "ai_model"?: string | null,"ai_provider"?: string | null,"company_profile_id"?: string | null,"created_at"?: string,"days_count"?: number,"editor_notes"?: string | null,"goal"?: string,"id"?: string,"input_tokens"?: number | null,"output_tokens"?: number | null,"share_enabled"?: boolean,"share_expires_at"?: string | null,"share_token"?: string | null,"status"?: string,"title"?: string,"updated_at"?: string,"user_id"?: string
                   }
                   Relationships: [
                     {

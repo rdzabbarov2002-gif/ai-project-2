@@ -7,7 +7,14 @@ describe("robots.txt", () => {
     const robots = robotsFor("https://app.example", { VERCEL_ENV: "production" });
     expect(robots.rules).toEqual({ userAgent: "*", allow: "/", disallow: PRIVATE_PATHS });
     expect(PRIVATE_PATHS).toEqual(
-      expect.arrayContaining(["/api/", "/dashboard", "/settings", "/history"]),
+      expect.arrayContaining([
+        "/api/",
+        "/approve",
+        "/campaigns",
+        "/dashboard",
+        "/settings",
+        "/history",
+      ]),
     );
     expect(robots.sitemap).toBe("https://app.example/sitemap.xml");
   });
