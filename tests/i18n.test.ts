@@ -27,7 +27,6 @@ function shape(value: unknown, path = ""): string[] {
 
 /** Dictionaries keyed by source text (translations, not structure). */
 const OPEN_ENDED = [
-  "landing.tiles",
   "plans.names",
   "auth.supabase",
   "profile.websiteErrors",
@@ -58,15 +57,16 @@ describe("dictionaries", () => {
   });
 
   it("interpolates numbers with the right Russian word forms", () => {
-    expect(ru.landing.freeLine(3)).toBe("3 бесплатные генерации · без регистрации");
-    expect(ru.landing.freeLine(5)).toBe("5 бесплатных генераций · без регистрации");
     expect(ru.plans.generationsPerMonth(21)).toBe("21 генерация в месяц");
+    expect(ru.plans.clients(1)).toBe("До 1 профиля клиента (Brand Brain)");
+    expect(ru.plans.clients(10)).toBe("До 10 профилей клиентов (Brand Brain)");
     expect(ru.plans.startTrial(14)).toBe("Попробовать 14 дней бесплатно");
-    expect(ru.runner.guestHintBefore(3)).toBe(
-      "Гостевой режим — до 3 бесплатных генераций, без регистрации.",
+    expect(ru.landing.freeAllowance(20, 1)).toBe(
+      "20 генераций в месяц · 1 клиент Brand Brain",
     );
-    expect(en.landing.freeLine(1)).toBe("1 free generation · no sign-up needed");
-    expect(plural("en", 2, { one: "tool", other: "tools" })).toBe("2 tools");
+    expect(en.plans.clients(1)).toBe("Up to 1 client Brand Brain");
+    expect(en.plans.clients(10)).toBe("Up to 10 client Brand Brains");
+    expect(plural("en", 2, { one: "card", other: "cards" })).toBe("2 cards");
   });
 });
 
@@ -191,9 +191,10 @@ describe("messages from elsewhere", () => {
 
   it("the Russian FAQ asks the same questions as the English one", () => {
     const facts: FaqFacts = {
-      guestLimit: 3,
       freeGenerations: 20,
       proGenerations: 500,
+      freeClients: 1,
+      proClients: 10,
       proPrice: 29,
       trialDays: 14,
       refundDays: 14,
@@ -206,8 +207,8 @@ describe("messages from elsewhere", () => {
     expect(russian.map((entry) => entry.id)).toEqual(english.map((entry) => entry.id));
     expect(new Set(english.map((entry) => entry.id)).size).toBe(english.length);
     const text = russian.map((entry) => entry.answer).join("\n");
-    expect(text).toContain("3 бесплатные генерации");
     expect(text).toContain("20 генераций в месяц");
+    expect(text).toContain("до 10 профилей клиентов");
     expect(text).toContain("help@app.example");
     expect(text).not.toContain("undefined");
   });

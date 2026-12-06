@@ -4,22 +4,21 @@ import { createUser, uniqueEmail } from "./helpers";
 
 /**
  * The interface in Russian (lib/i18n): switching there and back, what a
- * guest and signed-in user see and send, and — Russian words being longer —
- * the same accessibility and phone-width checks as e2e/a11y.spec.ts.
+ * guest and signed-in user see across the focused SMM workspace, and —
+ * Russian words being longer — the same accessibility and phone-width
+ * checks as e2e/a11y.spec.ts.
  */
-
-const MOCK_OUTPUT = "E2E mock copy: fresh roasted coffee, delivered weekly.";
 
 test("switch to Russian and back; the choice sticks across pages", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "What do you want to write today?",
+    "Weekly SMM campaigns built on your client's Brand Brain",
   );
 
   await page.getByRole("button", { name: "Switch to Russian" }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "Что будем писать сегодня?",
+    "Недельные SMM-кампании по Brand Brain вашего клиента",
   );
   await expect(page.locator("html")).toHaveAttribute("lang", "ru");
 
@@ -34,7 +33,7 @@ test("switch to Russian and back; the choice sticks across pages", async ({ page
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
-    "What do you want to write today?",
+    "Weekly SMM campaigns built on your client's Brand Brain",
   );
 });
 
@@ -43,46 +42,33 @@ test.describe("in Russian", () => {
     await context.addCookies([{ name: "amw_locale", value: "ru", url: baseURL! }]);
   });
 
-  test("shows the Russian auth CTA to a guest, and after sign-in generates with Russian labels while keeping the form's own values", async ({
+  test("renders the Russian hero quick-start, 3-item signed-in nav, and pre-filled campaigns form", async ({
     page,
   }) => {
-    await page.goto("/tools/ad-generator");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Генератор рекламы");
-    await expect(
-      page.getByText("Создайте бесплатный аккаунт для генерации"),
-    ).toBeVisible();
-    await expect(page.getByRole("link", { name: "Создать аккаунт" })).toHaveAttribute(
-      "href",
-      "/register?next=%2Ftools%2Fad-generator",
-    );
+    const goal = "Запуск осеннего меню кофейни со скидкой 15%";
+    await page.goto("/");
+    await page.getByLabel("Опишите клиента и цель кампании на неделю").fill(goal);
+    await page.getByRole("button", { name: "Собрать кампанию" }).click();
+    await expect(page).toHaveURL(/\/register\?next=(\/|%2F)campaigns&goal=/);
 
     const email = uniqueEmail("i18n-ru");
     const password = "e2e-password-1";
     await createUser(email, password);
-    await page.locator('a[href="/login?next=%2Ftools%2Fad-generator"]').click();
+    await page.getByRole("link", { name: "Войти" }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Вход");
     await page.getByPlaceholder("Email").fill(email);
     await page.getByPlaceholder("Пароль").fill(password);
     await page.getByRole("button", { name: "Войти" }).click();
-    await expect(page).toHaveURL(/\/tools\/ad-generator$/);
 
-    await page.getByLabel("Площадка").selectOption("Facebook");
-    await page.getByLabel("Что рекламируем").fill("Кофе в зёрнах");
-    const cta = page.getByLabel("Призыв к действию");
-    await expect(cta.locator("option", { hasText: "Купить" })).toHaveAttribute(
-      "value",
-      "Shop Now",
+    await expect(page).toHaveURL(/\/campaigns\?goal=/);
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+      "Кампании на неделю",
     );
-    await cta.selectOption({ label: "Купить" });
+    await expect(page.getByLabel("Цель кампании или инфоповод")).toHaveValue(goal);
 
-    const request = page.waitForRequest("**/api/generate");
-    await page.getByRole("button", { name: /Создать/ }).click();
-    const body = (await request).postDataJSON() as {
-      inputParams: Record<string, string>;
-    };
-    expect(body.inputParams.callToAction).toBe("Shop Now");
-    await expect(page.getByText(MOCK_OUTPUT)).toBeVisible();
-    await expect(page.getByRole("button", { name: "Ещё вариант" })).toBeVisible();
+    // Signed-in navigation exposes exactly the 3 focused sections in Russian.
+    const navLinks = page.locator("aside nav a");
+    await expect(navLinks).toHaveText(["Кампании", "Клиенты", "Тариф"]);
   });
 
   test.describe("at 360px", () => {
@@ -93,14 +79,12 @@ test.describe("in Russian", () => {
     }) => {
       for (const path of [
         "/",
-        "/tools",
-        "/tools/content-generator",
-        "/templates",
         "/pricing",
         "/faq",
         "/login",
         "/register",
         "/privacy",
+        "/approve/000000000000000000000000000000000000000000000000",
       ]) {
         await page.goto(path);
         await expect(page.locator("h1").first()).toBeVisible();

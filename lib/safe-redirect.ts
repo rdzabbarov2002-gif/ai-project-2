@@ -15,3 +15,26 @@ export function safeRedirectPath(value: unknown, fallback: string): string {
   if (/[\u0000-\u001f\u007f]/.test(value)) return fallback;
   return value;
 }
+
+const MAX_QUERY_GOAL_LENGTH = 1500;
+
+/**
+ * Combines a validated `next` path with an optional `goal` query param
+ * (used when the homepage hero sends guests to `/register?next=/campaigns&goal=…`).
+ */
+export function resolveNextWithGoal(
+  nextValue: unknown,
+  goalValue: unknown,
+  fallback = "/campaigns",
+): string {
+  const base = safeRedirectPath(nextValue, fallback);
+  const goal =
+    typeof goalValue === "string" ? goalValue.trim().slice(0, MAX_QUERY_GOAL_LENGTH) : "";
+  if (!goal) return base;
+
+  const url = new URL(base, "http://local.invalid");
+  if (!url.searchParams.has("goal")) {
+    url.searchParams.set("goal", goal);
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
+}

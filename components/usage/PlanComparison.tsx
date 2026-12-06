@@ -6,6 +6,7 @@ import { Button, buttonClasses } from "@/components/ui/Button";
 import { openBillingPortal, startCheckout } from "@/app/(auth)/settings/billing/actions";
 import { getMessages } from "@/lib/i18n/server";
 import type { Messages } from "@/lib/i18n/messages";
+import { supportEmail } from "@/config/site";
 
 export interface PlanOption {
   slug: "free" | "pro" | "enterprise";
@@ -14,7 +15,9 @@ export interface PlanOption {
   priceMonth: number | null;
   /** null = unlimited. */
   generationsPerMonth: number | null;
-  /** "all" or how many tools. */
+  /** null = unlimited client Brand Brain profiles. */
+  maxCompanyProfiles: number | null;
+  /** "all" or how many tools (kept for DB parity). */
   tools: "all" | number;
   premiumTemplates: boolean;
   /** Bought through Stripe Checkout (lib/billing/stripe.ts, CHECKOUT_PRICE). */
@@ -85,11 +88,12 @@ export async function PlanComparison({
                   : t.plans.generationsPerMonth(plan.generationsPerMonth)}
               </li>
               <li>
-                {plan.tools === "all" ? t.plans.everyTool : t.plans.tools(plan.tools)}
+                {plan.maxCompanyProfiles === null
+                  ? t.plans.unlimitedClients
+                  : t.plans.clients(plan.maxCompanyProfiles)}
               </li>
-              <li>
-                {plan.premiumTemplates ? t.plans.fullLibrary : t.plans.standardLibrary}
-              </li>
+              <li>{t.plans.campaignAgent}</li>
+              <li>{t.plans.clientApproval}</li>
             </ul>
 
             <PlanButton
@@ -136,11 +140,11 @@ function PlanButton({
   if (!isUpgrade) return null;
 
   if (!plan.selfServe && plan.priceMonth !== 0) {
-    // Custom pricing is agreed in person; the feedback form reaches us.
+    // Custom pricing is agreed directly by email.
     return (
-      <Link href="/feedback" className={buttonClasses("secondary")}>
+      <a href={`mailto:${supportEmail()}`} className={buttonClasses("secondary")}>
         {t.plans.contactUs}
-      </Link>
+      </a>
     );
   }
 
@@ -154,7 +158,7 @@ function PlanButton({
     case "signup":
       return (
         <Link
-          href="/register"
+          href="/register?next=/campaigns"
           className={buttonClasses(plan.priceMonth === 0 ? "secondary" : "upgrade")}
         >
           {plan.priceMonth === 0

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { PRIVATE_PATHS, robotsFor, sitemapFor } from "@/lib/seo";
+import { PRIVATE_PATHS, PUBLIC_PATHS, robotsFor, sitemapFor } from "@/lib/seo";
 import { legalFacts, pageMetadata, siteOrigin, supportEmail } from "@/config/site";
 
 describe("robots.txt", () => {
@@ -12,10 +12,13 @@ describe("robots.txt", () => {
         "/approve",
         "/campaigns",
         "/dashboard",
+        "/profile",
         "/settings",
-        "/history",
       ]),
     );
+    for (const removed of ["/history", "/feedback", "/tools", "/templates"]) {
+      expect(PRIVATE_PATHS).not.toContain(removed);
+    }
     expect(robots.sitemap).toBe("https://app.example/sitemap.xml");
   });
 
@@ -29,22 +32,21 @@ describe("robots.txt", () => {
 });
 
 describe("sitemap.xml", () => {
-  it("lists the public pages and every tool, as absolute URLs", () => {
-    const urls = sitemapFor("https://app.example", ["ad-generator", "email-writer"]).map(
-      (entry) => entry.url,
-    );
+  it("lists only the remaining public pages, as absolute URLs", () => {
+    const urls = sitemapFor("https://app.example").map((entry) => entry.url);
     expect(urls).toEqual([
       "https://app.example",
-      "https://app.example/tools",
-      "https://app.example/templates",
       "https://app.example/pricing",
       "https://app.example/faq",
-      "https://app.example/changelog",
       "https://app.example/privacy",
       "https://app.example/terms",
-      "https://app.example/tools/ad-generator",
-      "https://app.example/tools/email-writer",
     ]);
+    for (const removed of ["/tools", "/templates", "/changelog"]) {
+      expect(PUBLIC_PATHS).not.toContain(removed);
+    }
+    for (const url of urls) {
+      expect(url).not.toMatch(/\/(tools|templates|changelog|history|feedback)/);
+    }
   });
 });
 

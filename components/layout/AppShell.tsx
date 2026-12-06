@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { SignOutButton } from "@/components/auth/SignOutButton";
 import { GuestHeader } from "./GuestHeader";
 import { AppSidebar } from "./AppSidebar";
 import { MobileTabBar } from "./MobileTabBar";
@@ -16,11 +17,11 @@ import {
 import { getMessages } from "@/lib/i18n/server";
 
 /**
- * The one responsive navigation frame (architecture doc §7): guests get
- * the top menu (on phones: a one-row header and the bottom tab bar);
- * signed-in users get a sidebar on tablet/desktop and a top bar + bottom
- * tab bar on phones, including the Active Client Switcher across every
- * page.
+ * The one responsive navigation frame (architecture doc §7): guests get a
+ * plain web header and footer (Sprint 7 — no app-style bottom tab bar on
+ * the public site); signed-in users get a sidebar on tablet/desktop and a
+ * top bar + bottom tab bar on phones, including the Active Client Switcher
+ * across every page.
  */
 export async function AppShell({
   user,
@@ -45,10 +46,9 @@ export async function AppShell({
         {skipLink}
         <GuestHeader />
         <div id="content">{children}</div>
-        <footer className="px-4 pb-28 pt-8 md:pb-8">
+        <footer className="px-4 py-8">
           <LegalLinks />
         </footer>
-        <MobileTabBar variant="guest" />
       </>
     );
   }
@@ -81,10 +81,12 @@ export async function AppShell({
       <div className="min-w-0 flex-1 pb-24 md:pb-0">
         <header className="space-y-2 border-b border-ink-200 bg-surface px-4 py-2.5 md:hidden">
           <div className="flex items-center justify-between gap-2">
-            <Logo href="/dashboard" compact />
+            <Logo href="/campaigns" compact />
             <div className="flex items-center gap-1.5">
               <LanguageSwitcher />
               <ThemeToggle />
+              {/* Desktop has sign-out in the sidebar; phones get it here. */}
+              <SignOutButton />
             </div>
           </div>
           <ActiveClientSwitcher
@@ -95,10 +97,10 @@ export async function AppShell({
         </header>
         <div id="content">{children}</div>
         <footer className="px-4 py-8">
-          <LegalLinks feedback />
+          <LegalLinks />
         </footer>
       </div>
-      <MobileTabBar variant="member" />
+      <MobileTabBar />
     </div>
   );
 }

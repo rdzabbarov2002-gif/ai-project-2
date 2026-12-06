@@ -10,8 +10,8 @@ import {
 import { trackVisit } from "@/lib/visitor";
 
 /**
- * Protects the `(auth)` route group (Dashboard, Onboarding, Company
- * Profile, History, Billing, Feedback) at the edge, before any Server Component renders — avoids a
+ * Protects the `(auth)` route group (Campaigns, Onboarding, Clients,
+ * Billing, and the legacy /dashboard redirect) at the edge, before any Server Component renders — avoids a
  * flash of protected content and keeps the redirect-to-login decision in
  * one place rather than duplicated per page.
  *
@@ -25,9 +25,7 @@ const PROTECTED_PATHS = [
   "/campaigns",
   "/onboarding",
   "/profile",
-  "/history",
   "/settings",
-  "/feedback",
   // Reached signed in, from the reset link (app/auth/callback).
   "/reset-password",
 ];
@@ -57,7 +55,10 @@ export async function middleware(request: NextRequest, event: NextFetchEvent) {
 
   if (isProtected && !signedIn) {
     const loginUrl = new URL("/login", request.url);
-    loginUrl.searchParams.set("next", request.nextUrl.pathname);
+    loginUrl.searchParams.set(
+      "next",
+      `${request.nextUrl.pathname}${request.nextUrl.search}`,
+    );
     return NextResponse.redirect(loginUrl);
   }
 

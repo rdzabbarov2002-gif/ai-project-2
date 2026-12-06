@@ -7,15 +7,16 @@ import { TRIAL_DAYS } from "@/lib/billing/stripe";
 import { appSettings } from "@/config/settings";
 import { site, supportEmail } from "@/config/site";
 
-/** The numbers the FAQ quotes, from where the app itself reads them. */
+/** The numbers the FAQ and landing pricing preview quote, straight from the DB. */
 export async function faqFacts(supabase: SupabaseClient<Database>): Promise<FaqFacts> {
   const plans = await listPlanOptions(supabase);
   const free = plans.find((plan) => plan.slug === "free");
   const pro = plans.find((plan) => plan.slug === "pro");
   return {
-    guestLimit: appSettings.guestGenerationLimit,
     freeGenerations: free?.generationsPerMonth,
     proGenerations: pro?.generationsPerMonth,
+    freeClients: free?.maxCompanyProfiles,
+    proClients: pro?.maxCompanyProfiles,
     proPrice: pro?.priceMonth,
     trialDays: TRIAL_DAYS,
     refundDays: site.refundDays,

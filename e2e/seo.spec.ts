@@ -1,27 +1,29 @@
 import { expect, test } from "@playwright/test";
 
 /**
- * What search engines and link previews read (Phase 8): the sitemap, the
- * robots rules and the Open Graph / X tags with their image.
+ * What search engines and link previews read (Phase 8 + Sprint 7):
+ * the trimmed sitemap, robots rules, Open Graph / X tags, and footer links.
  */
 
-test("the sitemap lists the public pages and every tool", async ({ request }) => {
+test("the sitemap lists only the active public pages", async ({ request }) => {
   const res = await request.get("/sitemap.xml");
   expect(res.status()).toBe(200);
   const xml = await res.text();
-  for (const path of [
-    "/tools",
-    "/templates",
-    "/pricing",
-    "/faq",
-    "/changelog",
-    "/privacy",
-    "/terms",
-    "/tools/ad-generator",
-  ]) {
+  for (const path of ["/pricing", "/faq", "/privacy", "/terms"]) {
     expect(xml).toContain(`${path}</loc>`);
   }
-  expect(xml).not.toContain("/dashboard");
+  for (const removed of [
+    "/tools",
+    "/templates",
+    "/changelog",
+    "/dashboard",
+    "/history",
+    "/feedback",
+    "/campaigns",
+    "/approve",
+  ]) {
+    expect(xml).not.toContain(removed);
+  }
 });
 
 test("a deployment that isn't production is kept out of search results", async ({
@@ -48,14 +50,14 @@ test("public pages have their own title, description and a link preview with an 
   expect(png.status()).toBe(200);
   expect(png.headers()["content-type"]).toBe("image/png");
 
-  await page.goto("/tools/ad-generator");
-  await expect(page).toHaveTitle("AI Ad Generator · AI Marketing Workspace");
+  await page.goto("/faq");
+  await expect(page).toHaveTitle("FAQ · AI Marketing Workspace");
   expect(await page.locator('link[rel="canonical"]').getAttribute("href")).toMatch(
-    /\/tools\/ad-generator$/,
+    /\/faq$/,
   );
 });
 
-test("help for everyone: the FAQ, the changelog and the support address in every footer", async ({
+test("help for everyone: pricing, FAQ and support address in every footer (no legacy links)", async ({
   page,
 }) => {
   await page.goto("/");
@@ -64,6 +66,8 @@ test("help for everyone: the FAQ, the changelog and the support address in every
     "href",
     /^mailto:.+@.+/,
   );
+  await expect(footer.getByRole("link", { name: "Changelog" })).toHaveCount(0);
+  await expect(footer.getByRole("link", { name: "Send feedback" })).toHaveCount(0);
 
   await footer.getByRole("link", { name: "FAQ" }).click();
   await expect(
@@ -72,9 +76,6 @@ test("help for everyone: the FAQ, the changelog and the support address in every
   expect(await page.locator("main h2").count()).toBeGreaterThanOrEqual(10);
   // The numbers come from the plans the app enforces.
   await expect(
-    page.getByText("The free plan gives you 20 generations a month."),
+    page.getByText("The free plan gives you 20 generations a month"),
   ).toBeVisible();
-
-  await page.locator("footer").getByRole("link", { name: "Changelog" }).click();
-  await expect(page.getByRole("heading", { name: "1.0 — Public launch" })).toBeVisible();
 });

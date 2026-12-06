@@ -7,22 +7,14 @@ import { LanguageSwitcher } from "./LanguageSwitcher";
 
 /**
  * The footer of every page in AppShell, and under /login and /register
- * (outside it): help (FAQ, changelog, the support email) and the legal
- * pages. Signed in, it starts with "Send feedback" (the page needs an
- * account).
+ * (outside it): pricing, help (FAQ and the support email) and the legal
+ * pages.
  */
-export function LegalLinks({
-  feedback = false,
-  language = false,
-}: {
-  feedback?: boolean;
-  language?: boolean;
-}) {
+export function LegalLinks({ language = false }: { language?: boolean }) {
   const t = useMessages();
   const links = [
-    ...(feedback ? [{ href: "/feedback", label: t.footer.feedback }] : []),
+    { href: "/pricing", label: t.footer.pricing },
     { href: "/faq", label: t.footer.faq },
-    { href: "/changelog", label: t.footer.changelog },
     { href: `mailto:${supportEmail()}`, label: t.footer.contact },
     { href: "/privacy", label: t.footer.privacy },
     { href: "/terms", label: t.footer.terms },

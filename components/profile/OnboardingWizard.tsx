@@ -18,7 +18,7 @@ import { useMessages } from "@/components/providers/LocaleProvider";
 
 /**
  * Onboarding wizard (Stage 12, architecture doc §8/§12: "Onboarding (if
- * the profile is still a draft) → Dashboard"). Three short steps over the
+ * the profile is still a draft) → Campaigns"). Three short steps over the
  * same six fields the /profile form edits, saved through the same
  * saveCompanyProfile Server Action — a guided first pass at the profile,
  * not a second way to store one.
@@ -56,7 +56,7 @@ function FinishButton() {
   );
 }
 
-export function OnboardingWizard() {
+export function OnboardingWizard({ redirectTo = "/campaigns" }: { redirectTo?: string }) {
   const t = useMessages();
   const router = useRouter();
   const [state, formAction] = useActionState(saveCompanyProfile, initialState);
@@ -66,10 +66,10 @@ export function OnboardingWizard() {
 
   useEffect(() => {
     if (state.success) {
-      router.push("/dashboard");
+      router.push(redirectTo);
       router.refresh();
     }
-  }, [state.success, router]);
+  }, [state.success, router, redirectTo]);
 
   const set = (name: keyof Values) => (event: { target: { value: string } }) =>
     setValues((prev) => ({ ...prev, [name]: event.target.value }));

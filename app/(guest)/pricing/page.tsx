@@ -10,7 +10,7 @@ import { getMessages } from "@/lib/i18n/server";
 
 export const metadata: Metadata = pageMetadata(
   "Pricing",
-  "Start free, or go Pro for more generations and every template — with a free trial.",
+  "Start free, or go Pro for multi-client Brand Brains, higher campaign limits, and a 14-day free trial.",
   "/pricing",
 );
 

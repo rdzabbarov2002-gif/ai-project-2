@@ -28,7 +28,7 @@ export async function signIn(
   const password = String(formData.get("password") ?? "");
   // `next` comes from the query string via a hidden field — validated so
   // it can only ever point back into this app (see lib/safe-redirect.ts).
-  const next = safeRedirectPath(formData.get("next"), "/dashboard");
+  const next = safeRedirectPath(formData.get("next"), "/campaigns");
   const t = await getMessages();
 
   if (!email || !password) {

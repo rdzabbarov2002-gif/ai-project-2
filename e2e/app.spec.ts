@@ -11,21 +11,14 @@ import {
 /**
  * In a browser, against the local Supabase stack and a stand-in for the
  * AI provider (e2e/mock-ai.mjs):
- * - sign-up with email confirmation, sign-in, sign-out, the return to a
- *   protected page after signing in, password reset and account deletion
- *   (emails are read from the stack's inbox, Mailpit);
- * - the feedback form;
- * - the core path — generate, see the result, find it in history and
- *   favorite it — and the server's two limits: the plan's monthly
- *   allowance and the per-minute rate limit.
+ * - sign-up with email confirmation, sign-in, sign-out, legacy /dashboard →
+ *   /campaigns redirect, password reset and account deletion;
+ * - the core SMM workflow: homepage quick-start goal → /register?next=/campaigns&goal=…
+ *   → pre-filled /campaigns → Weekly Campaign Agent → no-login /approve/[token]
+ *   client portal → 1-click AI revision from client feedback;
+ * - the server's two limits on /api/agent/campaign: monthly allowance and
+ *   per-minute rate limit.
  */
-
-const MOCK_OUTPUT = "E2E mock copy: fresh roasted coffee, delivered weekly.";
-const AD_INPUTS = {
-  platform: "Facebook",
-  productOrService: "Coffee beans",
-  callToAction: "Shop Now",
-};
 
 test("sign up, confirm the email, sign out and sign back in", async ({ page }) => {
   const email = uniqueEmail("signup");
@@ -46,7 +39,8 @@ test("sign up, confirm the email, sign out and sign back in", async ({ page }) =
   await expect(page).toHaveURL(/\/login\?next=%2Fdashboard$/);
 
   await signIn(page, email, password);
-  await expect(page).toHaveURL(/\/dashboard$/);
+  // /dashboard redirects cleanly into /campaigns.
+  await expect(page).toHaveURL(/\/campaigns$/);
 });
 
 test("a protected page sends you to sign in, then back to it", async ({ page }) => {
@@ -54,10 +48,10 @@ test("a protected page sends you to sign in, then back to it", async ({ page }) 
   const password = "e2e-password-1";
   await createUser(email, password);
 
-  await page.goto("/history");
-  await expect(page).toHaveURL(/\/login\?next=%2Fhistory$/);
+  await page.goto("/profile");
+  await expect(page).toHaveURL(/\/login\?next=%2Fprofile$/);
   await signIn(page, email, password);
-  await expect(page).toHaveURL(/\/history$/);
+  await expect(page).toHaveURL(/\/profile$/);
 });
 
 test("reset a forgotten password by email", async ({ page }) => {
@@ -76,13 +70,13 @@ test("reset a forgotten password by email", async ({ page }) => {
   await expect(page).toHaveURL(/\/reset-password$/);
   await page.getByPlaceholder(/New password/).fill("new-password-2");
   await page.getByRole("button", { name: "Update password" }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/campaigns$/);
 
   // The link works once; opened again, it says so and offers a new one.
   await page.goto(link);
   await expect(page).toHaveURL(/\/forgot-password\?error=expired(#|$)/);
   await expect(page.getByText("That reset link is invalid or has expired")).toBeVisible();
-  await page.goto("/dashboard");
+  await page.goto("/campaigns");
 
   await page.locator("button:visible", { hasText: "Sign out" }).click();
   await expect(page).toHaveURL(/\/$/);
@@ -92,7 +86,7 @@ test("reset a forgotten password by email", async ({ page }) => {
   // React resets a form after its action runs; the email must survive it.
   await expect(page.getByPlaceholder("Email")).toHaveValue(email);
   await signIn(page, email, "new-password-2");
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/campaigns$/);
 });
 
 test("delete the account", async ({ page }) => {
@@ -113,80 +107,85 @@ test("delete the account", async ({ page }) => {
   await expect(page.getByText(/invalid/i)).toBeVisible();
 });
 
-test("send feedback from the footer", async ({ page }) => {
-  const email = uniqueEmail("feedback");
+test("hero goal prefills Weekly Campaign Agent, shares public approval link, and applies client feedback with AI", async ({
+  page,
+  browser,
+}) => {
+  const email = uniqueEmail("campaign");
   const password = "e2e-password-1";
   const userId = await createUser(email, password);
+  await adminInsert("company_profiles", {
+    user_id: userId,
+    name: "North Roast Coffee",
+    niche: "Specialty coffee shop",
+    tone_of_voice: "Warm, concise",
+  });
 
-  await page.goto("/login");
+  // Guest homepage quick-start routes to /register?next=/campaigns&goal=…
+  const goal = "Launch autumn coffee menu with 15% morning discount";
+  await page.goto("/");
+  await page.getByLabel("Describe your client and weekly goal").fill(goal);
+  await page.getByRole("button", { name: "Build Weekly Campaign" }).click();
+  await expect(page).toHaveURL(/\/register\?next=(\/|%2F)campaigns&goal=/);
+
+  // Follow the Sign in link on /register; goal stays attached through login.
+  await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await signIn(page, email, password);
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/campaigns\?goal=/);
+  await expect(page.getByLabel("Campaign goal or promo focus")).toHaveValue(goal);
 
-  await page.getByRole("link", { name: "Send feedback" }).click();
-  await expect(page.getByRole("heading", { name: "Send feedback" })).toBeVisible();
-  await page.getByLabel("Your message").fill("   ");
-  await page.getByRole("button", { name: "Send feedback" }).click();
-  await expect(page.getByText("Write a few words first.")).toBeVisible();
-  await expect(page.getByLabel("Your message")).toHaveValue("   ");
+  // Generate a 5-day campaign pack via the Weekly Campaign Agent.
+  await page.getByRole("button", { name: "5 days" }).click();
+  await page.getByRole("button", { name: "Generate campaign pack" }).click();
+  await expect(page).toHaveURL(/\/campaigns\/[0-9a-f-]+$/);
+  await expect(
+    page.getByRole("heading", { name: "E2E Weekly Campaign Pack" }),
+  ).toBeVisible();
+  await page.getByText("AI Editor Notes (what the Anti-AI step improved)").click();
+  await expect(
+    page.getByText("Removed generic AI clichés and sharpened CTAs for every card."),
+  ).toBeVisible();
 
-  await page.getByLabel("Your message").fill("The ad tool saved me an hour.");
-  await page.getByRole("button", { name: "Send feedback" }).click();
-  await expect(page.getByText("your message reached us")).toBeVisible();
+  // Create a public Client Approval link and open it in an unauthenticated context.
+  await page.getByRole("button", { name: "Create Approval Link" }).click();
+  const previewLink = page.getByRole("link", { name: "Preview" });
+  await expect(previewLink).toBeVisible();
+  const approvalPath = await previewLink.getAttribute("href");
+  expect(approvalPath).toMatch(/^\/approve\/[0-9a-f]{48}$/);
 
-  const rows = await adminSelect<{ message: string }>(
-    "feedback",
-    `user_id=eq.${userId}&select=message`,
-  );
-  expect(rows).toEqual([{ message: "The ad tool saved me an hour." }]);
+  const clientContext = await browser.newContext();
+  const clientPage = await clientContext.newPage();
+  await clientPage.goto(new URL(approvalPath!, page.url()).toString());
+  await expect(
+    clientPage.getByRole("heading", { name: "E2E Weekly Campaign Pack" }),
+  ).toBeVisible();
+  await expect(clientPage.getByText("Approved 0 of 5")).toBeVisible();
+
+  // Client approves Day 1 and requests changes on Day 2.
+  await clientPage.getByRole("button", { name: "Approve" }).first().click();
+  await expect(clientPage.getByText("Approved 1 of 5")).toBeVisible();
+
+  await clientPage.getByRole("button", { name: "Request changes" }).nth(1).click();
+  await clientPage
+    .getByLabel("Comment for your SMM specialist")
+    .fill("Change discount to 10% and keep it shorter");
+  await clientPage.getByRole("button", { name: "Send comment" }).click();
+  await expect(
+    clientPage.getByText("Change discount to 10% and keep it shorter"),
+  ).toBeVisible();
+  await clientContext.close();
+
+  // Back in the SMM workspace: see the client comment and apply it with 1-click AI.
+  await page.reload();
+  await expect(
+    page.getByText("Change discount to 10% and keep it shorter"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Apply client feedback with AI" }).click();
+  await expect(page.getByText("Rewritten Card From Feedback")).toBeVisible();
 });
 
-test("generate a result and find it in history", async ({ page }) => {
-  const email = uniqueEmail("generate");
-  const password = "e2e-password-1";
-  const userId = await createUser(email, password);
-
-  await page.goto("/login?next=/tools/ad-generator");
-  await signIn(page, email, password);
-  await expect(page).toHaveURL(/\/tools\/ad-generator$/);
-
-  await page.getByLabel("Platform").selectOption(AD_INPUTS.platform);
-  await page
-    .getByLabel("Product or service being advertised")
-    .fill(AD_INPUTS.productOrService);
-  await page.getByLabel("Call to action").selectOption(AD_INPUTS.callToAction);
-  await page.getByRole("button", { name: /Generate with/ }).click();
-  await expect(page.getByText(MOCK_OUTPUT)).toBeVisible();
-
-  await page.goto("/history");
-  await page
-    .getByRole("link", { name: /AI Ad Generator/ })
-    .first()
-    .click();
-  await expect(page.getByText(MOCK_OUTPUT)).toBeVisible();
-
-  // Saved with what it cost and how long the AI call took.
-  const [row] = await adminSelect<{
-    input_tokens: number;
-    output_tokens: number;
-    duration_ms: number;
-  }>("generations", `user_id=eq.${userId}&select=input_tokens,output_tokens,duration_ms`);
-  expect(row).toMatchObject({ input_tokens: 812, output_tokens: 64 });
-  expect(row!.duration_ms).toBeGreaterThanOrEqual(0);
-
-  // Favorite it from the list: the star turns, and it's saved.
-  await page.goto("/history");
-  await page.getByRole("button", { name: "Add to favorites" }).click();
-  await expect(page.getByRole("button", { name: "Remove from favorites" })).toBeVisible();
-  const [saved] = await adminSelect<{ is_favorite: boolean }>(
-    "generations",
-    `user_id=eq.${userId}&select=is_favorite`,
-  );
-  expect(saved!.is_favorite).toBe(true);
-  await page.goto("/history?favorites=1");
-  await expect(page.getByRole("button", { name: "Remove from favorites" })).toBeVisible();
-});
-
-test("the server refuses a generation over the plan's monthly limit", async ({
+test("the server refuses a campaign run over the plan's monthly limit", async ({
   page,
 }) => {
   const email = uniqueEmail("limit");
@@ -212,28 +211,32 @@ test("the server refuses a generation over the plan's monthly limit", async ({
 
   await page.goto("/login");
   await signIn(page, email, password);
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/campaigns$/);
 
-  const res = await page.request.post("/api/generate", {
-    data: { toolSlug: "ad-generator", inputParams: AD_INPUTS },
+  const res = await page.request.post("/api/agent/campaign", {
+    data: { goal: "Promote weekend brunch menu", daysCount: 5, language: "en" },
   });
   expect(res.status()).toBe(429);
   expect((await res.json()).error.code).toBe("usage_limit_reached");
 });
 
-test("the seventh generation within a minute is rate limited", async ({ page }) => {
+test("the seventh campaign run within a minute is rate limited", async ({ page }) => {
   const email = uniqueEmail("burst");
   const password = "e2e-password-1";
   await createUser(email, password);
 
   await page.goto("/login");
   await signIn(page, email, password);
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/campaigns$/);
 
   const statuses: number[] = [];
   for (let i = 0; i < 7; i++) {
-    const res = await page.request.post("/api/generate", {
-      data: { toolSlug: "ad-generator", inputParams: AD_INPUTS },
+    const res = await page.request.post("/api/agent/campaign", {
+      data: {
+        goal: `Promote autumn roast drop #${i + 1}`,
+        daysCount: 5,
+        language: "en",
+      },
     });
     statuses.push(res.status());
     if (res.status() === 429) expect((await res.json()).error.code).toBe("rate_limited");
