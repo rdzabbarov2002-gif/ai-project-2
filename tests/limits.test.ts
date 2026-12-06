@@ -10,6 +10,7 @@ const free: PlanLimits = {
   planSlug: "free",
   maxGenerationsPerMonth: 20,
   maxSavedResults: 20,
+  maxCompanyProfiles: 1,
   allowedToolSlugs: ["ad-generator"],
   allowedAiModels: ["claude"],
   premiumTemplates: false,

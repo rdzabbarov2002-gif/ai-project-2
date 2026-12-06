@@ -39,13 +39,13 @@ isOneToOne: true
                   ]
                 },"company_profiles": {
                   Row: {
-                    "created_at": string,"id": string,"logo_url": string | null,"name": string,"niche": string | null,"target_audience": string | null,"tone_of_voice": string | null,"updated_at": string,"user_id": string,"usp": string | null,"website_url": string | null
+                    "created_at": string,"example_posts": string | null,"forbidden_words": string | null,"id": string,"logo_url": string | null,"name": string,"niche": string | null,"primary_channels": (string)[],"target_audience": string | null,"tone_of_voice": string | null,"updated_at": string,"user_id": string,"usp": string | null,"website_url": string | null
                   }
                   Insert: {
-                    "created_at"?: string,"id"?: string,"logo_url"?: string | null,"name": string,"niche"?: string | null,"target_audience"?: string | null,"tone_of_voice"?: string | null,"updated_at"?: string,"user_id": string,"usp"?: string | null,"website_url"?: string | null
+                    "created_at"?: string,"example_posts"?: string | null,"forbidden_words"?: string | null,"id"?: string,"logo_url"?: string | null,"name": string,"niche"?: string | null,"primary_channels"?: (string)[],"target_audience"?: string | null,"tone_of_voice"?: string | null,"updated_at"?: string,"user_id": string,"usp"?: string | null,"website_url"?: string | null
                   }
                   Update: {
-                    "created_at"?: string,"id"?: string,"logo_url"?: string | null,"name"?: string,"niche"?: string | null,"target_audience"?: string | null,"tone_of_voice"?: string | null,"updated_at"?: string,"user_id"?: string,"usp"?: string | null,"website_url"?: string | null
+                    "created_at"?: string,"example_posts"?: string | null,"forbidden_words"?: string | null,"id"?: string,"logo_url"?: string | null,"name"?: string,"niche"?: string | null,"primary_channels"?: (string)[],"target_audience"?: string | null,"tone_of_voice"?: string | null,"updated_at"?: string,"user_id"?: string,"usp"?: string | null,"website_url"?: string | null
                   }
                   Relationships: [
                     {
