@@ -350,7 +350,7 @@ const MODEL_BY_PROVIDER: Partial<Record<AIProviderName, string>> = {
   [appSettings.defaultAIProvider]: appSettings.defaultAIModel,
 };
 
-function selectProviderAndModel(planLimits: {
+export function selectProviderAndModel(planLimits: {
   allowedAiModels: "all" | AIProviderName[];
 }): { providerName: AIProviderName; model: string } {
   const allowed =

@@ -8,6 +8,7 @@ import { getMessages } from "@/lib/i18n/server";
 
 export const APP_NAV = [
   { href: "/dashboard", label: "dashboard" },
+  { href: "/campaigns", label: "campaigns" },
   { href: "/tools", label: "tools" },
   { href: "/templates", label: "templates" },
   { href: "/history", label: "history" },

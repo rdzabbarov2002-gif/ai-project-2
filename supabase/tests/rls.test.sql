@@ -6,7 +6,7 @@
 -- `anon`, and `authenticated` with A's JWT claims.
 
 begin;
-select plan(64);
+select plan(79);
 
 -- ---------------------------------------------------------------- setup
 insert into auth.users (id, email) values
@@ -16,6 +16,14 @@ insert into auth.users (id, email) values
 insert into public.company_profiles (id, user_id, name) values
   ('aaaaaaaa-0000-4000-8000-0000000000c1', 'aaaaaaaa-0000-4000-8000-000000000001', 'A Co'),
   ('bbbbbbbb-0000-4000-8000-0000000000c2', 'bbbbbbbb-0000-4000-8000-000000000002', 'B Co');
+
+insert into public.campaigns (id, user_id, company_profile_id, title, goal, days_count) values
+  ('aaaaaaaa-0000-4000-8000-0000000000d1', 'aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-0000000000c1', 'A Campaign', 'Launch autumn menu', 5),
+  ('bbbbbbbb-0000-4000-8000-0000000000d2', 'bbbbbbbb-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-0000000000c2', 'B Campaign', 'Launch winter sale', 7);
+
+insert into public.campaign_items (id, campaign_id, user_id, day_number, channel, format, title, body) values
+  ('aaaaaaaa-0000-4000-8000-0000000000d3', 'aaaaaaaa-0000-4000-8000-0000000000d1', 'aaaaaaaa-0000-4000-8000-000000000001', 1, 'instagram', 'Post', 'Day 1 A', 'Body A'),
+  ('bbbbbbbb-0000-4000-8000-0000000000d4', 'bbbbbbbb-0000-4000-8000-0000000000d2', 'bbbbbbbb-0000-4000-8000-000000000002', 1, 'telegram', 'Post', 'Day 1 B', 'Body B');
 
 insert into public.guest_sessions (id, session_token, expires_at) values
   ('eeeeeeee-0000-4000-8000-0000000000e1', 'rls-test-guest-token', now() + interval '1 day');
@@ -44,7 +52,7 @@ select is(
 );
 
 -- Exactly the privileges the app's user-session queries need (migrations
--- 0019, 0026). A new table fails this until its client grants are decided.
+-- 0019, 0026, 0030). A new table fails this until its client grants are decided.
 select is(
   array(
     select format('%s %s %s', grantee, table_name, privilege_type)
@@ -57,6 +65,10 @@ select is(
     'anon plans SELECT',
     'anon templates SELECT',
     'anon tools SELECT',
+    'authenticated campaign_items DELETE',
+    'authenticated campaign_items SELECT',
+    'authenticated campaigns DELETE',
+    'authenticated campaigns SELECT',
     'authenticated company_profiles DELETE',
     'authenticated company_profiles INSERT',
     'authenticated company_profiles SELECT',
@@ -81,6 +93,28 @@ select is(
   ),
   array['is_favorite'],
   'the only generations column a user may update is is_favorite'
+);
+
+select is(
+  array(
+    select column_name::text from information_schema.column_privileges
+    where table_schema = 'public' and table_name = 'campaigns'
+      and grantee = 'authenticated' and privilege_type = 'UPDATE'
+    order by 1
+  ),
+  array['goal', 'status', 'title'],
+  'authenticated may update only mutable campaign fields'
+);
+
+select is(
+  array(
+    select column_name::text from information_schema.column_privileges
+    where table_schema = 'public' and table_name = 'campaign_items'
+      and grantee = 'authenticated' and privilege_type = 'UPDATE'
+    order by 1
+  ),
+  array['body', 'channel', 'cta', 'format', 'sort_order', 'status', 'title', 'visual_idea'],
+  'authenticated may update only mutable campaign_items fields'
 );
 
 select ok(
@@ -118,6 +152,8 @@ select throws_ok('select 1 from public.subscriptions', '42501', null, 'anon cann
 select throws_ok('select 1 from public.feedback', '42501', null, 'anon cannot read feedback');
 select throws_ok('select 1 from public.billing_customers', '42501', null, 'anon cannot read billing customers');
 select throws_ok('select 1 from public.rate_limit_events', '42501', null, 'anon cannot read rate_limit_events');
+select throws_ok('select 1 from public.campaigns', '42501', null, 'anon cannot read campaigns');
+select throws_ok('select 1 from public.campaign_items', '42501', null, 'anon cannot read campaign_items');
 select throws_ok('update public.plans set name = name', '42501', null, 'anon cannot change plans');
 
 reset role;
@@ -179,6 +215,34 @@ select throws_ok(
   $$ insert into public.company_profiles (user_id, name)
      values ('aaaaaaaa-0000-4000-8000-000000000001', 'A Co 21') $$,
   '23514', 'A user can have at most 20 company profiles.', 'A cannot create a 21st company profile');
+
+-- campaigns and campaign_items (migration 0030)
+select results_eq('select title from public.campaigns', $$ values ('A Campaign') $$,
+  'A sees only their own campaigns');
+select results_eq('select title from public.campaign_items', $$ values ('Day 1 A') $$,
+  'A sees only their own campaign_items');
+select throws_ok(
+  $$ insert into public.campaigns (user_id, title, goal, days_count)
+     values ('aaaaaaaa-0000-4000-8000-000000000001', 'Direct', 'Skip quota', 5) $$,
+  '42501', null, 'A cannot insert campaigns directly (server-only after quota claim)');
+select throws_ok(
+  $$ insert into public.campaign_items (campaign_id, user_id, day_number, channel, format, title, body)
+     values ('aaaaaaaa-0000-4000-8000-0000000000d1', 'aaaaaaaa-0000-4000-8000-000000000001', 2, 'instagram', 'Post', 'Direct', 'Body') $$,
+  '42501', null, 'A cannot insert campaign_items directly');
+update public.campaigns set status = 'approved'
+  where id in ('aaaaaaaa-0000-4000-8000-0000000000d1', 'bbbbbbbb-0000-4000-8000-0000000000d2');
+update public.campaign_items set body = 'Edited A', status = 'approved'
+  where id in ('aaaaaaaa-0000-4000-8000-0000000000d3', 'bbbbbbbb-0000-4000-8000-0000000000d4');
+delete from public.campaigns where id = 'bbbbbbbb-0000-4000-8000-0000000000d2';
+delete from public.campaign_items where id = 'bbbbbbbb-0000-4000-8000-0000000000d4';
+select throws_ok('update public.campaigns set input_tokens = 0', '42501', null,
+  'A cannot tamper with campaign token counters');
+select throws_ok('update public.campaign_items set client_comment = ''forged''', '42501', null,
+  'A cannot tamper with campaign_items client_comment');
+select throws_ok(
+  $$ update public.campaign_items set status = 'invalid_status'
+     where id = 'aaaaaaaa-0000-4000-8000-0000000000d3' $$,
+  '23514', null, 'A cannot set an invalid status on campaign_items');
 
 -- generations
 select results_eq('select id from public.generations',
@@ -262,6 +326,18 @@ select is(
 select is(
   (select name from public.company_profiles where id = 'bbbbbbbb-0000-4000-8000-0000000000c2'),
   'B Co', 'A can neither edit nor delete B''s company profile');
+select is(
+  (select status from public.campaigns where id = 'aaaaaaaa-0000-4000-8000-0000000000d1'),
+  'approved', 'A can update status on own campaign');
+select is(
+  (select status from public.campaigns where id = 'bbbbbbbb-0000-4000-8000-0000000000d2'),
+  'draft', 'A can neither update nor delete B''s campaign');
+select is(
+  (select body || ':' || status from public.campaign_items where id = 'aaaaaaaa-0000-4000-8000-0000000000d3'),
+  'Edited A:approved', 'A can edit and approve own campaign item');
+select is(
+  (select body || ':' || status from public.campaign_items where id = 'bbbbbbbb-0000-4000-8000-0000000000d4'),
+  'Body B:draft', 'A can neither edit nor delete B''s campaign item');
 select is(
   (select is_favorite from public.generations where id = 'aaaaaaaa-0000-4000-8000-0000000000a1'),
   true, 'A can favorite their own generation');

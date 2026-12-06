@@ -32,14 +32,8 @@ export function buildSystemPrompt(tool: ResolvedTool): string {
   ].join("\n");
 }
 
-export function buildUserPrompt(params: {
-  tool: ResolvedTool;
-  template: ResolvedTemplate;
-  context?: CompanyContext | null;
-  inputParams: Record<string, unknown>;
-}): string {
+export function formatCompanyContextLines(context?: CompanyContext | null): string[] {
   const companyLines: string[] = [];
-  const context = params.context ?? null;
   if (context && hasAnyField(context)) {
     if (context.name?.trim())
       companyLines.push(`- Company name: ${stripBoundaryTags(context.name.trim())}`);
@@ -75,6 +69,16 @@ export function buildUserPrompt(params: {
   } else {
     companyLines.push("No company profile is available yet.");
   }
+  return companyLines;
+}
+
+export function buildUserPrompt(params: {
+  tool: ResolvedTool;
+  template: ResolvedTemplate;
+  context?: CompanyContext | null;
+  inputParams: Record<string, unknown>;
+}): string {
+  const companyLines = formatCompanyContextLines(params.context);
 
   const sanitizedParams = sanitizeInputParams(params.inputParams);
   const inputLines = Object.entries(sanitizedParams)
@@ -103,8 +107,11 @@ function hasAnyField(context: CompanyContext): boolean {
   );
 }
 
-function stripBoundaryTags(value: string): string {
-  return value.replace(/<\/?(?:company_context|task_inputs)\b[^>]*>/gi, "");
+export function stripBoundaryTags(value: string): string {
+  return value.replace(
+    /<\/?(?:company_context|task_inputs|recent_topics|campaign_draft|card_context|user_instruction)\b[^>]*>/gi,
+    "",
+  );
 }
 
 function sanitizeInputParams(values: Record<string, unknown>): Record<string, unknown> {

@@ -37,6 +37,56 @@ isOneToOne: true
                   Relationships: [
                     
                   ]
+                },"campaign_items": {
+                  Row: {
+                    "body": string,"campaign_id": string,"channel": string,"client_comment": string | null,"created_at": string,"cta": string | null,"day_number": number,"format": string,"id": string,"sort_order": number,"status": string,"title": string,"updated_at": string,"user_id": string,"visual_idea": string | null
+                  }
+                  Insert: {
+                    "body": string,"campaign_id": string,"channel": string,"client_comment"?: string | null,"created_at"?: string,"cta"?: string | null,"day_number": number,"format": string,"id"?: string,"sort_order"?: number,"status"?: string,"title": string,"updated_at"?: string,"user_id": string,"visual_idea"?: string | null
+                  }
+                  Update: {
+                    "body"?: string,"campaign_id"?: string,"channel"?: string,"client_comment"?: string | null,"created_at"?: string,"cta"?: string | null,"day_number"?: number,"format"?: string,"id"?: string,"sort_order"?: number,"status"?: string,"title"?: string,"updated_at"?: string,"user_id"?: string,"visual_idea"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "campaign_items_campaign_id_fkey"
+      columns: ["campaign_id"]
+isOneToOne: false
+      referencedRelation: "campaigns"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "campaign_items_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"campaigns": {
+                  Row: {
+                    "ai_model": string | null,"ai_provider": string | null,"company_profile_id": string | null,"created_at": string,"days_count": number,"editor_notes": string | null,"goal": string,"id": string,"input_tokens": number | null,"output_tokens": number | null,"status": string,"title": string,"updated_at": string,"user_id": string
+                  }
+                  Insert: {
+                    "ai_model"?: string | null,"ai_provider"?: string | null,"company_profile_id"?: string | null,"created_at"?: string,"days_count"?: number,"editor_notes"?: string | null,"goal": string,"id"?: string,"input_tokens"?: number | null,"output_tokens"?: number | null,"status"?: string,"title": string,"updated_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "ai_model"?: string | null,"ai_provider"?: string | null,"company_profile_id"?: string | null,"created_at"?: string,"days_count"?: number,"editor_notes"?: string | null,"goal"?: string,"id"?: string,"input_tokens"?: number | null,"output_tokens"?: number | null,"status"?: string,"title"?: string,"updated_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "campaigns_company_profile_id_fkey"
+      columns: ["company_profile_id"]
+isOneToOne: false
+      referencedRelation: "company_profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "campaigns_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"company_profiles": {
                   Row: {
                     "created_at": string,"example_posts": string | null,"forbidden_words": string | null,"id": string,"logo_url": string | null,"name": string,"niche": string | null,"primary_channels": (string)[],"target_audience": string | null,"tone_of_voice": string | null,"updated_at": string,"user_id": string,"usp": string | null,"website_url": string | null

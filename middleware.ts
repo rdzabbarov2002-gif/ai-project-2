@@ -22,6 +22,7 @@ import { trackVisit } from "@/lib/visitor";
  */
 const PROTECTED_PATHS = [
   "/dashboard",
+  "/campaigns",
   "/onboarding",
   "/profile",
   "/history",
