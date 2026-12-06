@@ -61,7 +61,9 @@ function outputForRequest(parsedBody) {
   const text = collectStrings(parsedBody);
 
   if (text.includes("Review and refine the campaign_draft block above")) {
-    const dayMatches = text.match(/"dayNumber"\s*:/g) ?? [];
+    const draftSection =
+      text.match(/<campaign_draft>([\s\S]*?)<\/campaign_draft>/)?.[1] ?? text;
+    const dayMatches = draftSection.match(/"dayNumber"\s*:/g) ?? [];
     const daysCount = dayMatches.length === 5 ? 5 : 7;
     return JSON.stringify({
       editorNotes: "Removed generic AI clichés and sharpened CTAs for every card.",

@@ -130,6 +130,7 @@ test("hero goal prefills Weekly Campaign Agent, shares public approval link, and
 
   // Follow the Sign in link on /register; goal stays attached through login.
   await page.getByRole("link", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await signIn(page, email, password);
   await expect(page).toHaveURL(/\/campaigns\?goal=/);
   await expect(page.getByLabel("Campaign goal or promo focus")).toHaveValue(goal);
