@@ -18,43 +18,52 @@ export function toAgentErrorResponse(
   error: unknown,
   locale: Locale,
   routeTag: string,
+  requestId: string,
 ): NextResponse {
   const translated = MESSAGES[locale].generateErrors;
 
+  const headers = { "x-request-id": requestId };
   if (error instanceof GenerationError) {
     return NextResponse.json(
-      { error: { code: error.code, message: translated[error.code] ?? error.message } },
-      { status: error.httpStatus },
+      {
+        requestId,
+        error: { code: error.code, message: translated[error.code] ?? error.message },
+      },
+      { status: error.httpStatus, headers },
     );
   }
 
   if (error instanceof AIProviderError) {
     const { status, message } = mapProviderError(error.kind);
+    const kind = publicKind(error.kind);
     logger.error(`${routeTag}: AI provider error`, {
       error,
+      requestId,
       provider: error.provider,
       kind: error.kind,
     });
     return NextResponse.json(
       {
+        requestId,
         error: {
-          code: "ai_provider_error",
-          message: translated[`ai:${publicKind(error.kind)}`] ?? message,
+          code: kind === "other" ? "ai_provider_error" : "ai_temporarily_unavailable",
+          message: translated[`ai:${kind}`] ?? message,
         },
       },
-      { status },
+      { status, headers },
     );
   }
 
-  logger.error(`${routeTag}: unhandled error`, { error });
+  logger.error(`${routeTag}: unhandled error`, { error, requestId });
   return NextResponse.json(
     {
+      requestId,
       error: {
         code: "internal_error",
         message: translated.internal_error ?? "Something went wrong. Please try again.",
       },
     },
-    { status: 500 },
+    { status: 500, headers },
   );
 }
 

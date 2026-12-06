@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logger } from "@/lib/logger";
 
-/** Two deletes; a backlog after downtime may take a while. */
+/** Nightly cleanup; a backlog after downtime may take a while. */
 export const maxDuration = 60;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -35,7 +35,8 @@ export async function GET(request: Request) {
     .delete({ count: "exact" })
     .lt("created_at", new Date(now - DAY_MS).toISOString());
 
-  const error = sessions.error ?? events.error;
+  const reservations = await admin.rpc("purge_campaign_reservations");
+  const error = sessions.error ?? events.error ?? reservations.error;
   if (error) {
     logger.error("purge: deleting expired data failed", { error });
     return NextResponse.json({ error: "Purge failed." }, { status: 500 });

@@ -101,6 +101,7 @@ export async function getActiveCompanyProfile(
   userClient: SupabaseClient<Database>,
   userId: string,
   cookieProfileId?: string | null,
+  throwOnReadError = false,
 ): Promise<CompanyProfileRecord | null> {
   const activeId =
     cookieProfileId !== undefined
@@ -110,7 +111,7 @@ export async function getActiveCompanyProfile(
       : await readActiveClientCookie();
 
   if (activeId) {
-    const { data: matched } = await userClient
+    const { data: matched, error } = await userClient
       .from("company_profiles")
       .select(COMPANY_PROFILE_SELECT)
       .eq("user_id", userId)
@@ -118,10 +119,11 @@ export async function getActiveCompanyProfile(
       .limit(1)
       .maybeSingle();
 
+    if (throwOnReadError && error) throw error;
     if (matched) return normalizeProfileRecord(matched);
   }
 
-  const { data: fallback } = await userClient
+  const { data: fallback, error } = await userClient
     .from("company_profiles")
     .select(COMPANY_PROFILE_SELECT)
     .eq("user_id", userId)
@@ -129,6 +131,7 @@ export async function getActiveCompanyProfile(
     .limit(1)
     .maybeSingle();
 
+  if (throwOnReadError && error) throw error;
   return fallback ? normalizeProfileRecord(fallback) : null;
 }
 
