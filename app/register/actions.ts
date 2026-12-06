@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getSiteUrl } from "@/lib/site-url";
 import { headers } from "next/headers";
+import { safeRedirectPath } from "@/lib/safe-redirect";
 import { track } from "@/lib/analytics";
 import { clientIp, visitorIdFrom } from "@/lib/visitor";
 import { getMessages } from "@/lib/i18n/server";
@@ -26,6 +27,13 @@ export async function signUp(
 ): Promise<AuthFormState> {
   const email = String(formData.get("email") ?? "");
   const password = String(formData.get("password") ?? "");
+  // Where the new account lands once onboarding is done (Sprint 7: the
+  // campaigns workspace by default, or wherever the homepage CTA pointed).
+  const next = safeRedirectPath(formData.get("next"), "/campaigns");
+  const onboardingPath =
+    next === "/campaigns"
+      ? "/onboarding"
+      : `/onboarding?next=${encodeURIComponent(next)}`;
   const t = await getMessages();
 
   if (!email || !password) {
@@ -56,7 +64,12 @@ export async function signUp(
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { emailRedirectTo: `${await getSiteUrl()}/auth/callback` },
+    options: {
+      emailRedirectTo:
+        onboardingPath === "/onboarding"
+          ? `${await getSiteUrl()}/auth/callback`
+          : `${await getSiteUrl()}/auth/callback?next=${encodeURIComponent(onboardingPath)}`,
+    },
   });
 
   if (error) {
@@ -78,10 +91,10 @@ export async function signUp(
   // `data.session` (rather than assuming one behavior) means this doesn't
   // silently break if that project setting changes later.
   // With a session straight away, new accounts start at onboarding
-  // (Stage 12) — which forwards to the Dashboard if the guest→user merge
-  // already created a profile from their guest draft.
+  // (Stage 12) — which forwards to `next` (/campaigns by default) if the
+  // guest→user merge already created a profile from their guest draft.
   if (data.session) {
-    redirect("/onboarding");
+    redirect(onboardingPath);
   }
   redirect("/register/check-email");
 }

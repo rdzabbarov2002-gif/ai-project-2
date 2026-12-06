@@ -12,13 +12,16 @@ import type { CampaignDaysCount, CampaignLanguage } from "@/lib/agent/schemas";
 export function CampaignGeneratorForm({
   defaultLanguage,
   defaultChannels = [],
+  initialGoal = "",
 }: {
   defaultLanguage: CampaignLanguage;
   defaultChannels?: string[];
+  /** Pre-filled from `/campaigns?goal=…` (the homepage quick-start). */
+  initialGoal?: string;
 }) {
   const t = useMessages();
   const router = useRouter();
-  const [goal, setGoal] = useState("");
+  const [goal, setGoal] = useState(initialGoal);
   const [daysCount, setDaysCount] = useState<CampaignDaysCount>(7);
   const [language, setLanguage] = useState<CampaignLanguage>(defaultLanguage);
   const [loading, setLoading] = useState(false);

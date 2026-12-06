@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { use, useActionState } from "react";
 import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { signUp, type AuthFormState } from "./actions";
@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/Card";
 import { Logo } from "@/components/layout/Logo";
 import { LegalLinks } from "@/components/layout/LegalLinks";
 import { useMessages } from "@/components/providers/LocaleProvider";
+import { resolveNextWithGoal } from "@/lib/safe-redirect";
 
 const initialState: AuthFormState = { error: null };
 
@@ -23,9 +24,21 @@ function SubmitButton() {
   );
 }
 
-export default function RegisterPage() {
+// `searchParams` as a prop (unwrapped with use()), like /login — see the
+// note there on why not useSearchParams().
+export default function RegisterPage(props: {
+  searchParams: Promise<{ next?: string; goal?: string }>;
+}) {
   const t = useMessages();
+  const searchParams = use(props.searchParams);
   const [state, formAction] = useActionState(signUp, initialState);
+  // Where to land after sign-up and onboarding — e.g. the homepage's
+  // "Build Weekly Campaign" CTA sends /register?next=/campaigns&goal=…
+  // (Sprint 7). The server action re-checks it (lib/safe-redirect.ts).
+  const next =
+    searchParams.next || searchParams.goal
+      ? resolveNextWithGoal(searchParams.next, searchParams.goal, "/campaigns")
+      : "";
 
   return (
     <main className="flex min-h-screen flex-col items-center justify-center gap-6 p-6">
@@ -36,6 +49,7 @@ export default function RegisterPage() {
         <h1 className="font-display text-xl font-semibold">{t.auth.registerTitle}</h1>
         <p className="text-sm text-ink-600">{t.auth.registerLead}</p>
         <form action={formAction} className="space-y-3">
+          {next && <input type="hidden" name="next" value={next} />}
           <Input
             type="email"
             name="email"
@@ -59,7 +73,10 @@ export default function RegisterPage() {
         </form>
         <p className="text-sm text-ink-600">
           {t.auth.haveAccount}{" "}
-          <Link href="/login" className="text-accent underline">
+          <Link
+            href={next ? `/login?next=${encodeURIComponent(next)}` : "/login"}
+            className="text-accent underline"
+          >
             {t.nav.signIn}
           </Link>
         </p>

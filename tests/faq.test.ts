@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { faq, type FaqFacts } from "@/content/faq";
-import { changelog } from "@/content/changelog";
 
 const facts: FaqFacts = {
-  guestLimit: 3,
   freeGenerations: 20,
   proGenerations: 500,
+  freeClients: 1,
+  proClients: 10,
   proPrice: 29,
   trialDays: 14,
   refundDays: 14,
@@ -21,19 +21,22 @@ describe("FAQ", () => {
     expect(new Set(questions).size).toBe(questions.length);
   });
 
-  it("quotes the app's own numbers and the support address", () => {
+  it("quotes the app's own numbers and the support address without legacy copy", () => {
     const text = faq(facts)
       .map((entry) => entry.answer)
       .join("\n");
-    expect(text).toContain("3 free generations");
     expect(text).toContain("20 generations a month");
+    expect(text).toContain("up to 1 client Brand Brain");
     expect(text).toContain(
-      "Pro ($29 a month) gives you 500 generations a month and every template",
+      "Pro ($29 a month) gives you 500 generations a month and up to 10 client Brand Brains",
     );
     expect(text).toContain("14 days free");
-    expect(text).toContain("more than 6 in a minute");
+    expect(text).toContain("more than 6 requests in a minute");
     expect(text).toContain("help@app.example");
     expect(text).toContain("within 24 hours");
+    expect(text).not.toMatch(
+      /without signing up|free generations without|every template/i,
+    );
   });
 
   it("doesn't invent numbers when the plans can't be read", () => {
@@ -41,6 +44,8 @@ describe("FAQ", () => {
       ...facts,
       freeGenerations: undefined,
       proGenerations: undefined,
+      freeClients: undefined,
+      proClients: undefined,
       proPrice: undefined,
     })
       .map((entry) => entry.answer)
@@ -52,21 +57,11 @@ describe("FAQ", () => {
   });
 
   it("says unlimited for a plan without a limit", () => {
-    const cost = faq({ ...facts, proGenerations: null }).find(
+    const cost = faq({ ...facts, proGenerations: null, proClients: null }).find(
       (entry) => entry.question === "How much does it cost?",
     )!;
     expect(cost.answer).toContain(
-      "Pro ($29 a month) gives you unlimited generations and every template",
+      "Pro ($29 a month) gives you unlimited generations and unlimited client Brand Brains",
     );
-  });
-});
-
-describe("changelog", () => {
-  it("has the launch entry, newest first, with ISO dates", () => {
-    expect(changelog[0]).toMatchObject({ version: "1.0", title: "Public launch" });
-    for (const entry of changelog) {
-      if (entry.date) expect(entry.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(entry.changes.length).toBeGreaterThan(0);
-    }
   });
 });

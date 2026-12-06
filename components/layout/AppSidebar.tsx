@@ -6,13 +6,13 @@ import { LanguageSwitcher } from "./LanguageSwitcher";
 import { ActiveClientSwitcher, type ClientSwitcherItem } from "./ActiveClientSwitcher";
 import { getMessages } from "@/lib/i18n/server";
 
+/**
+ * The whole signed-in product (Sprint 7): campaigns, the clients' Brand
+ * Brains, and the plan. Shared with MobileTabBar so both stay in sync.
+ */
 export const APP_NAV = [
-  { href: "/dashboard", label: "dashboard" },
   { href: "/campaigns", label: "campaigns" },
-  { href: "/tools", label: "tools" },
-  { href: "/templates", label: "templates" },
-  { href: "/history", label: "history" },
-  { href: "/profile", label: "companyProfile" },
+  { href: "/profile", label: "clients" },
   { href: "/settings/billing", label: "billing" },
 ] as const;
 
@@ -32,7 +32,7 @@ export async function AppSidebar({
   const t = await getMessages();
   return (
     <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-ink-200 bg-surface p-4 md:flex">
-      <Logo href="/dashboard" />
+      <Logo href="/campaigns" />
       <div className="mt-5">
         <ActiveClientSwitcher clients={clients} activeClientId={activeClientId} />
       </div>

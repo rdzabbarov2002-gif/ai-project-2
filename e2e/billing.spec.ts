@@ -1,5 +1,12 @@
 import { expect, test, type Page } from "@playwright/test";
-import { adminSelect, adminUpdate, createUser, signIn, uniqueEmail } from "./helpers";
+import {
+  adminInsert,
+  adminSelect,
+  adminUpdate,
+  createUser,
+  signIn,
+  uniqueEmail,
+} from "./helpers";
 
 /**
  * Payments, end to end, against the Stripe stand-in (e2e/mock-stripe.mjs):
@@ -104,20 +111,27 @@ test("changing plan up and down changes what the account gets", async ({ page })
 test("a declined card: past due limits the account to Free until it's paid", async ({
   page,
 }) => {
-  const { subscription } = await subscribe(page, "past-due");
+  const { userId, subscription } = await subscribe(page, "past-due");
+  await adminInsert("company_profiles", {
+    user_id: userId,
+    name: "Roast Co",
+    niche: "Coffee",
+  });
   await stripeChanges(subscription, { status: "active", invoice: "paid" });
 
   await stripeChanges(subscription, { status: "past_due", invoice: "failed" });
   await expectPlan(page, "Free");
   await expect(page.getByText("Your last payment for Pro failed.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Update payment method" })).toBeVisible();
-  await page.goto("/tools/content-generator?template=seo-article");
-  await expect(page.getByText("is part of the Pro plan")).toBeVisible();
+  await page.goto("/profile");
+  await expect(
+    page.getByRole("link", { name: /Upgrade plan to add more clients/ }),
+  ).toBeVisible();
 
   await stripeChanges(subscription, { status: "active", invoice: "paid" });
   await expectPlan(page, "Pro");
-  await page.goto("/tools/content-generator?template=seo-article");
-  await expect(page.getByRole("button", { name: /Generate with/ })).toBeVisible();
+  await page.goto("/profile");
+  await expect(page.getByRole("link", { name: "+ Add client" })).toBeVisible();
 });
 
 test("cancelled at the end of the period, then refunded", async ({ page }) => {

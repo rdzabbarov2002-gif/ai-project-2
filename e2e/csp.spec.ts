@@ -3,9 +3,9 @@ import { createUser, signIn, uniqueEmail } from "./helpers";
 
 /**
  * The Content Security Policy, enforced (lib/csp.ts): the app works under
- * it — every key page and the core path run without a single violation —
- * and it does its job: markup injected into a page can't run script.
- * The rest of the suite runs under the same enforced policy too.
+ * it — every key page runs without a single violation — and it does its
+ * job: markup injected into a page can't run script. The rest of the suite
+ * runs under the same enforced policy too.
  */
 
 /** Chrome logs each violation to the console; collects them for the page's life. */
@@ -37,35 +37,23 @@ test("every response carries an enforced policy with a fresh nonce", async ({ pa
   expect(first!.headers()["reporting-endpoints"]).toBe('csp="/api/csp-report"');
 });
 
-test("guest pages and the auth-required tool CTA run without a violation", async ({
+test("guest pages and the public approval portal run without a violation", async ({
   page,
 }) => {
   const violations = watchViolations(page);
   for (const path of [
     "/",
-    "/tools",
-    "/templates",
     "/pricing",
     "/faq",
-    "/changelog",
     "/login",
     "/register",
     "/forgot-password",
     "/privacy",
     "/terms",
+    "/approve/000000000000000000000000000000000000000000000000",
   ]) {
     await visit(page, path);
   }
-
-  await visit(page, "/tools/ad-generator");
-  await expect(page.getByText("Create a free account to generate")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Create free account" })).toHaveAttribute(
-    "href",
-    "/register?next=%2Ftools%2Fad-generator",
-  );
-  await expect(
-    page.locator('a[href="/login?next=%2Ftools%2Fad-generator"]'),
-  ).toBeVisible();
 
   expect(violations).toEqual([]);
 });
@@ -76,21 +64,14 @@ test("signed-in pages run without a violation", async ({ page }) => {
   await createUser(email, "e2e-password-1");
   await page.goto("/login");
   await signIn(page, email, "e2e-password-1");
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(/\/campaigns$/);
 
-  for (const path of [
-    "/dashboard",
-    "/tools/content-generator",
-    "/history",
-    "/profile",
-    "/settings/billing",
-    "/feedback",
-  ]) {
+  for (const path of ["/campaigns", "/profile", "/settings/billing"]) {
     await visit(page, path);
   }
   // The theme toggle's saved choice is applied by the inline script on the next load.
   await page.evaluate(() => localStorage.setItem("amw_theme", "dark"));
-  await visit(page, "/dashboard");
+  await visit(page, "/campaigns");
   await expect(page.locator("html")).toHaveClass(/dark/);
 
   expect(violations).toEqual([]);

@@ -29,16 +29,16 @@ export default function OpenGraphImage() {
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
         <div
-          style={{ fontSize: 76, fontWeight: 700, lineHeight: 1.05, letterSpacing: -2 }}
+          style={{ fontSize: 70, fontWeight: 700, lineHeight: 1.06, letterSpacing: -2 }}
         >
-          Marketing copy for your business, in seconds.
+          Weekly SMM campaigns built on your client&apos;s Brand Brain.
         </div>
-        <div style={{ fontSize: 34, opacity: 0.85 }}>
-          Ads, emails and social posts from one company profile — no prompts to write.
+        <div style={{ fontSize: 32, opacity: 0.88 }}>
+          Anti-AI Brand Editor · Anti-repetition memory · No-login Client Approval link.
         </div>
       </div>
       <div style={{ display: "flex", fontSize: 28, opacity: 0.85 }}>
-        Try any tool free, no sign-up needed
+        Brand Brain → Weekly Campaign Agent → Client Approval
       </div>
     </div>,
     size,

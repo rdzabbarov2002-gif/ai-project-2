@@ -2,20 +2,15 @@ import type { MetadataRoute } from "next";
 
 /**
  * robots.txt and sitemap.xml (app/robots.ts, app/sitemap.ts), as pure
- * functions of the environment and the tool list so they can be tested.
+ * functions of the environment so they can be tested.
  */
 
-/** Pages for search engines: public, and the same for everyone. */
-export const PUBLIC_PATHS = [
-  "/",
-  "/tools",
-  "/templates",
-  "/pricing",
-  "/faq",
-  "/changelog",
-  "/privacy",
-  "/terms",
-];
+/**
+ * Pages for search engines: public, and the same for everyone. Sprint 7
+ * removed the legacy /tools, /templates and /changelog pages — the public
+ * site is the SMM campaign homepage, pricing, FAQ and the legal pages.
+ */
+export const PUBLIC_PATHS = ["/", "/pricing", "/faq", "/privacy", "/terms"];
 
 /** Per-person pages and endpoints — nothing for a search engine. */
 export const PRIVATE_PATHS = [
@@ -26,9 +21,7 @@ export const PRIVATE_PATHS = [
   "/campaigns",
   "/onboarding",
   "/profile",
-  "/history",
   "/settings",
-  "/feedback",
   "/reset-password",
 ];
 
@@ -49,17 +42,10 @@ export function robotsFor(
   };
 }
 
-export function sitemapFor(origin: string, toolSlugs: string[]): MetadataRoute.Sitemap {
-  return [
-    ...PUBLIC_PATHS.map((path) => ({
-      url: `${origin}${path === "/" ? "" : path}`,
-      changeFrequency: "weekly" as const,
-      priority: path === "/" ? 1 : 0.7,
-    })),
-    ...toolSlugs.map((slug) => ({
-      url: `${origin}/tools/${slug}`,
-      changeFrequency: "monthly" as const,
-      priority: 0.8,
-    })),
-  ];
+export function sitemapFor(origin: string): MetadataRoute.Sitemap {
+  return PUBLIC_PATHS.map((path) => ({
+    url: `${origin}${path === "/" ? "" : path}`,
+    changeFrequency: "weekly" as const,
+    priority: path === "/" ? 1 : 0.7,
+  }));
 }

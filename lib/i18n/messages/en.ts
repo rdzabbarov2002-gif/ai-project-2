@@ -4,8 +4,6 @@ import { plural } from "../plural";
  * Every interface string, in English — the source of truth for the
  * dictionary's shape: ru.ts must have the same keys (the type checker
  * enforces it). Strings with numbers or names in them are functions.
- * Data from the database (tool and template names, form labels) is
- * translated separately, in catalog.ts.
  */
 export const en = {
   language: {
@@ -35,8 +33,6 @@ export const en = {
     copyFailedToast: "Couldn't copy — select the text and copy it instead",
     emptyResult: "(empty result)",
     pro: "Pro",
-    allCategories: "All categories",
-    filterByCategory: "Filter by category",
     viewPlans: "View plans",
     createFreeAccount: "Create a free account",
     skipToContent: "Skip to content",
@@ -46,165 +42,103 @@ export const en = {
 
   nav: {
     main: "Main",
-    home: "Home",
-    tools: "Tools",
-    templates: "Templates",
     pricing: "Pricing",
-    signUp: "Sign up",
-    signUpToSave: "Sign up to save",
     signIn: "Sign in",
-    history: "History",
+    getStarted: "Get Started",
     campaigns: "Campaigns",
-    profile: "Profile",
-    dashboard: "Dashboard",
-    companyProfile: "Company profile",
-    billing: "Billing & plan",
+    clients: "Clients",
+    billing: "Billing",
     signOut: "Sign out",
     signingOut: "Signing out…",
     shortBrand: "AI Marketing",
   },
 
   footer: {
-    feedback: "Send feedback",
+    pricing: "Pricing",
     faq: "FAQ",
-    changelog: "Changelog",
     contact: "Contact",
     privacy: "Privacy",
     terms: "Terms",
   },
 
   landing: {
-    hiThere: "Hi there",
-    welcomeBack: "Welcome back",
-    title: "What do you want to write today?",
-    lead: "Ads, emails and social posts for your business — fill in a few fields, no prompts.",
-    searchLabel: "Search templates",
-    searchPlaceholder: "e.g. Instagram ad, newsletter…",
-    search: "Search",
-    freeLine: (count: number) =>
-      `${plural("en", count, { one: "free generation", other: "free generations" })} · no sign-up needed`,
-    toDashboard: "Go to your dashboard →",
-    tools: "Tools",
-    seeAll: "See all",
-    templates: "Start from a template",
-    allTemplates: (count: number) => `All ${count}`,
-    keepTitle: "Keep every result",
-    keepText: "Your history and company profile — free.",
+    badge: "Brand Brain → Weekly Campaign Agent → Client Approval",
+    title: "Weekly SMM campaigns built on your client's Brand Brain",
+    lead: "Stop fighting generic prompts. Save each client's voice, stop-words, and example posts once, launch a 2-step AI agent for a 5- or 7-day multi-channel pack, and send one no-login link for client approval.",
+    goalLabel: "Describe your client and weekly goal",
+    goalPlaceholder:
+      "Describe your client and weekly goal, e.g. Specialty coffee shop — launch autumn menu and drive weekday morning visits…",
+    ctaBuild: "Build Weekly Campaign",
+    toCampaigns: "Open your campaigns workspace →",
+    workflowTitle: "Built for SMM workflows ChatGPT cannot do",
+    workflowLead:
+      "Three connected steps that take you from client brief to approved weekly content calendar.",
+    steps: [
+      {
+        number: "01",
+        title: "Multi-Client Brand Brain",
+        description:
+          "Store niche, audience, channels, forbidden stop-words, and real style-reference posts per client. Switch clients in one click without repeating the brief.",
+      },
+      {
+        number: "02",
+        title: "2-Step Weekly Campaign Agent",
+        description:
+          "Drafts a structured 5- or 7-day multi-channel pack with anti-repetition memory, then runs an Anti-AI Brand Editor to strip clichés and sharpen every CTA.",
+      },
+      {
+        number: "03",
+        title: "No-Login Client Approval & 1-Click AI Revision",
+        description:
+          "Send a clean mobile link so clients approve cards or leave comments without signing in. Apply client feedback with AI in one click.",
+      },
+    ],
+    ctaBannerTitle: "Ready to launch your next client campaign?",
+    ctaBannerText:
+      "Create a free account to set up your first Brand Brain and build a full weekly pack.",
     plans: "Plans",
-    compare: "Compare",
+    compare: "Compare plans",
     free: "Free",
-    freeAllowance: (count: number | null | undefined) =>
-      typeof count === "number"
-        ? `${count} generations a month`
-        : "A monthly allowance of generations",
+    freeAllowance: (
+      generations: number | null | undefined,
+      clients: number | null | undefined,
+    ) => {
+      const genPart =
+        typeof generations === "number"
+          ? `${generations} generations / mo`
+          : "Monthly AI runs";
+      const clientPart =
+        typeof clients === "number"
+          ? ` · ${plural("en", clients, { one: "client Brand Brain", other: "client Brand Brains" })}`
+          : "";
+      return `${genPart}${clientPart}`;
+    },
     perMonth: "/mo",
-    proLine: (count: number | null | undefined, trialDays: number) =>
-      `${typeof count === "number" ? `${count} a month` : "More generations"} · all templates · ${trialDays} days free`,
+    proLine: (
+      generations: number | null | undefined,
+      clients: number | null | undefined,
+      trialDays: number,
+    ) => {
+      const genPart =
+        typeof generations === "number" ? `${generations} / mo` : "Higher limits";
+      const clientPart =
+        typeof clients === "number"
+          ? `up to ${plural("en", clients, { one: "client", other: "clients" })}`
+          : "multi-client Brand Brain";
+      return `${genPart} · ${clientPart} · ${trialDays} days free`;
+    },
     questions: "Questions",
-    all: "All",
-    /** Tool tiles, by the tool's category. */
-    tiles: {
-      Ads: { label: "Ads", hint: "Facebook, Instagram, Google…" },
-      Email: { label: "Emails", hint: "Outreach & newsletters" },
-      Social: { label: "Social posts", hint: "LinkedIn, X, captions" },
-      Content: { label: "Content", hint: "Blog, SEO, scripts" },
-    } as Record<string, { label: string; hint: string }>,
-  },
-
-  tools: {
-    title: "Tools",
-    searchPlaceholder: "Search tools…",
-    searchLabel: "Search tools",
-    none: "No tools are available yet — check back soon.",
-    noMatches: "No tools match your search or filter.",
-    loadError: "Couldn't load tools right now. Please try again shortly.",
-    loading: "Loading tools…",
-    unavailable: "This tool isn't available.",
-    template: (name: string) => `Template: ${name}`,
-    left: (remaining: number, limit: number | null) =>
-      `${remaining} of ${limit} generations left this month.`,
-    seePlans: "See plans",
+    all: "All FAQ",
   },
 
   runner: {
-    required: "This field is required.",
-    sessionExpired: "Your session has expired — please sign in again.",
     network: "Network error. Please check your connection and try again.",
-    signInAgain: "Sign in again",
-    seePlansAndLimits: "See plans and limits",
-    viewPlans: "View plans",
-    createAccountToContinue: "Create a free account to continue",
-    noInputs: "This tool has no configurable inputs — just generate.",
-    generating: "Generating…",
-    generateWith: (tool: string) => `Generate with ${tool}`,
-    guestHintBefore: (count: number) =>
-      `Guest mode — up to ${count} free generations, no sign-up needed.`,
-    guestHintLink: "Create a free account",
-    guestHintAfter: "to save your results and get more.",
-    limitTitle: "You've used your free generations",
-    limitMessage:
-      "Guest mode includes a few generations to try things out. A free account gives you a monthly allowance, your history, and a company profile that tailors every result.",
-    resultLabel: "Result",
-    placeholder: "Your result will appear here.",
-    result: "Result",
-    regenerate: "Regenerate",
-    notSaved:
-      "This result wasn't saved to your history — copy it now if you want to keep it.",
-    guestLeft: (count: number) => `${count} free guest generations left.`,
-    periodLeft: (count: number) => `${count} generations left this period.`,
-    keepBefore: "Want to keep this?",
-    keepLink: "Sign up free",
-    keepAfter:
-      "to save it to your history — everything you've created as a guest carries over.",
-    unsupportedField: (type: string, label: string) =>
-      `Unsupported field type "${type}" for "${label}".`,
-    authRequiredTitle: "Create a free account to generate",
-    authRequiredDescription:
-      "Sign up for free to run this tool, save your history, and tailor copy to your company profile.",
-    authRequiredSignUp: "Create free account",
-    authRequiredSignIn: "Sign in",
-  },
-
-  guestDraft: {
-    yourBusiness: (name: string) => `Your business: ${name}`,
-    tellUs: "Tell us about your business (optional)",
-    explainer:
-      "Results get tailored to your business. Saved on this device until you sign up — then it becomes your company profile.",
-    name: "Business name",
-    niche: "Niche / industry",
-    audience: "Target audience",
-    tone: "Tone of voice",
-    toneHelp: "e.g. friendly, professional, bold.",
-    fullProfileBefore: "Want the full profile — selling points, website, and more?",
-    savedNotice: "Saved — your next results will use it.",
-    localOnly: "Saved on this device, but couldn't reach the server — try again shortly.",
-  },
-
-  signUpPrompt: {
-    carriesOver:
-      "It's free, and everything you've created so far carries over to your account.",
-    haveAccount: "I already have an account",
-    notNow: "Not now",
-  },
-
-  templates: {
-    title: "Templates",
-    searchPlaceholder: "Search templates…",
-    searchLabel: "Search templates",
-    none: "No templates are available yet — check back soon.",
-    noMatches: "No templates match your search or filter.",
-    loadError: "Couldn't load templates right now. Please try again shortly.",
-    loading: "Loading templates…",
-    proTemplate: "Pro template",
-    premiumNotice: (name: string) =>
-      `“${name}” is part of the Pro plan's template library. Your current plan includes the standard template for this tool.`,
-    useStandard: "Use the standard template",
   },
 
   pricing: {
     title: "Pricing",
     lead: (trialDays: number) =>
-      `Start free. Upgrade when you need more — Pro starts with a ${trialDays}-day free trial, and you can cancel any time under Billing & Plan.`,
+      `Start free with 1 client Brand Brain. Upgrade to Pro for multi-client workflows and higher campaign limits — includes a ${trialDays}-day free trial you can cancel anytime under Billing.`,
     footnote:
       "Prices are in US dollars and exclude tax, which is added at checkout for your country. Payments are handled by Stripe.",
   },
@@ -220,10 +154,11 @@ export const en = {
     perMonth: (price: number) => `$${price}/month`,
     unlimited: "Unlimited generations",
     generationsPerMonth: (count: number) => `${count} generations per month`,
-    everyTool: "Every tool",
-    tools: (count: number) => `${count} tools`,
-    fullLibrary: "Full template library, including Pro templates",
-    standardLibrary: "Standard template library",
+    unlimitedClients: "Unlimited client Brand Brains",
+    clients: (count: number) =>
+      `Up to ${plural("en", count, { one: "client Brand Brain", other: "client Brand Brains" })}`,
+    campaignAgent: "2-step Weekly Campaign Agent + Anti-AI Editor",
+    clientApproval: "No-login Client Approval links & 1-click AI revisions",
     manageBilling: "Manage billing",
     yourPlan: "Your plan",
     contactUs: "Contact us",
@@ -248,14 +183,6 @@ export const en = {
     answerWithin: (hours: number) => `— we answer within ${hours} hours.`,
   },
 
-  changelog: {
-    title: "Changelog",
-    lead: "What's new, newest first.",
-    soon: "Launching soon",
-    /** Shown above content that exists in English only. */
-    englishOnly: "",
-  },
-
   legal: {
     /** Shown above the Privacy Policy and Terms outside English. */
     englishOnly: "",
@@ -273,14 +200,14 @@ export const en = {
       "That confirmation link is invalid or has expired. Sign in, or register again to get a new one.",
     registerTitle: "Create your account",
     registerLead:
-      "Your generations so far will carry over — nothing is lost by signing up.",
+      "Set up your client Brand Brain and launch your first Weekly Campaign Agent run.",
     passwordMin: "Password (min. 8 characters)",
     creating: "Creating account…",
     create: "Create account",
     haveAccount: "Already have an account?",
     checkEmailTitle: "Check your email",
     checkEmailText:
-      "We sent you a confirmation link. Open it to finish creating your account — your existing generations will carry over automatically.",
+      "We sent you a confirmation link. Open it to finish creating your account and open your campaigns workspace.",
     resetTitle: "Reset your password",
     resetSent:
       "Check your email. If an account exists for that address, we sent a link to choose a new password.",
@@ -300,41 +227,9 @@ export const en = {
     supabase: {} as Record<string, string>,
   },
 
-  dashboard: {
-    title: "Dashboard",
-    loadError: "Couldn't load your dashboard right now. Please try again shortly.",
-    loading: "Loading dashboard…",
-    addProfile: "Add your company profile",
-    addProfileText: "Every tool tailors its results to it — takes about a minute.",
-    setUp: "Set it up",
-    plansLink: "Plans & billing →",
-    start: "Start creating",
-    browseTemplates: "Browse templates →",
-    recent: "Recent generations",
-    viewAll: "View all →",
-    nothingYet: "Nothing yet — pick a tool above to create your first result.",
-  },
-
-  history: {
-    title: "History",
-    loadError: "Couldn't load your history right now. Please try again shortly.",
-    filterByTool: "Filter by tool",
-    allTools: "All tools",
-    favoritesOnly: "Favorites only",
-    noMatches: "No generations match these filters.",
-    none: "No generations yet — results you create will show up here.",
-    previous: "← Previous",
-    next: "Next →",
-    unavailable: "This generation isn't available.",
-    unknownTool: "Unknown tool",
-    useAgain: "Use these inputs again",
-    addFavorite: "Add to favorites",
-    removeFavorite: "Remove from favorites",
-  },
-
   profile: {
-    title: "Company Profile",
-    loadError: "Couldn't load your company profile right now. Please try again shortly.",
+    title: "Clients",
+    loadError: "Couldn't load your client profiles right now. Please try again shortly.",
     companyName: "Company name",
     niche: "Niche / industry",
     tone: "Tone of voice",
@@ -375,12 +270,12 @@ export const en = {
     deleteClient: "Delete client",
     deletingClient: "Deleting…",
     confirmDeleteClient: (name: string) =>
-      `Delete client profile "${name}"? Existing generations will stay in history.`,
+      `Delete client profile "${name}"? Existing campaigns will remain saved.`,
     deleteFailed: "Couldn't delete this client profile. Please try again.",
     notFound: "That client profile could not be found.",
     brandBrainTitle: "Brand Brain (Voice & Guardrails)",
     brandBrainLead:
-      "Every AI tool uses these rules to match this client's voice, target channels, and red lines.",
+      "The Weekly Campaign Agent uses these rules to match this client's voice, target channels, and stop-words.",
     primaryChannels: "Primary social channels",
     primaryChannelsHelp: "Select the channels you actively publish to for this client.",
     channels: {
@@ -407,13 +302,13 @@ export const en = {
   },
 
   onboarding: {
-    title: "Set up your company profile",
-    lead: "Takes a minute. Every tool uses it to tailor ads, emails and posts to your business — you can change it any time.",
+    title: "Set up your first client Brand Brain",
+    lead: "Takes a minute. The Weekly Campaign Agent uses it to tailor every campaign to this client's voice and audience — you can add more clients or edit it any time.",
     skipForNow: "Skip for now",
     progress: "Onboarding progress",
-    steps: ["Website", "Your business", "Audience & voice"],
+    steps: ["Website", "Client business", "Audience & voice"],
     intro:
-      "Start from your website and we'll suggest the rest — or skip this and fill it in yourself.",
+      "Start from the client's website and we'll suggest the rest — or skip this and fill it in yourself.",
     nameRequired: "Please enter your company name.",
     skip: "Skip — I'll fill it in",
     finish: "Finish",
@@ -432,7 +327,7 @@ export const en = {
       "Prices exclude tax, which is added at checkout for your country. Usage resets at the start of each calendar month (UTC).",
     deleteTitle: "Delete account",
     deleteText:
-      "Permanently deletes your account, company profile and generation history. This can't be undone.",
+      "Permanently deletes your account, client Brand Brains, and saved campaigns. This can't be undone.",
     endOfPeriod: "the end of the period",
     trialEnding: (plan: string, date: string) =>
       `${plan} free trial until ${date}. It ends then — you won't be charged.`,
@@ -452,19 +347,6 @@ export const en = {
     cancelFailed:
       "We couldn't cancel your subscription, so nothing was deleted. Please try again.",
     deleteFailed: "We couldn't delete your account. Please try again.",
-  },
-
-  feedback: {
-    title: "Send feedback",
-    lead: "Something broken, confusing or missing? Tell us — a sentence is plenty.",
-    thanks: "Thank you — your message reached us. We read every one.",
-    label: "Your message",
-    placeholder: "What worked, what didn't, what you'd like to see…",
-    send: "Send feedback",
-    tooShort: "Write a few words first.",
-    tooLong: "Keep it under 2,000 characters.",
-    tooMany: "That's a lot of feedback for one hour — please try again later.",
-    failed: "We couldn't send that. Please try again.",
   },
 
   campaigns: {
@@ -594,7 +476,7 @@ export const en = {
     },
   },
 
-  /** /api/generate's errors, by code (and the AI provider's by kind). */
+  /** API error messages, by code (and the AI provider's by kind). */
   generateErrors: {} as Record<string, string>,
 };
 

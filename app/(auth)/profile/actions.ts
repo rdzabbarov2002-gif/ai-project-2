@@ -98,7 +98,7 @@ function toDbRow(
 function revalidateClientViews() {
   revalidatePath("/", "layout");
   revalidatePath("/profile");
-  revalidatePath("/dashboard");
+  revalidatePath("/campaigns");
 }
 
 /**

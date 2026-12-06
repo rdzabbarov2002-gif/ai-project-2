@@ -8,7 +8,7 @@ import { getSiteUrl } from "@/lib/site-url";
  * the one-time `code` query param for a real session cookie, then sends
  * the user on to `next` — /reset-password for a reset link
  * (app/forgot-password/actions.ts) — or, by default, to onboarding
- * (Stage 12), which forwards to the Dashboard when a profile already
+ * (Stage 12), which forwards to /campaigns when a profile already
  * exists. `next` can only point back into this app (lib/safe-redirect.ts).
  *
  * A missing, expired or already-used code used to be ignored, landing the

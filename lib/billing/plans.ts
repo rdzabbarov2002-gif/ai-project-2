@@ -10,7 +10,7 @@ const PLAN_ORDER: PlanOption["slug"][] = ["free", "pro", "enterprise"];
 /**
  * The active plans with their limits, cheapest first — for the pricing
  * page and Billing & Plan. Read from `plans`/`plan_limits` (public-read
- * reference tables, migration 0002), so the comparison shows the real
+ * reference tables, migration 0002/0026), so the comparison shows the real
  * limits rather than a hand-written copy of them.
  */
 export async function listPlanOptions(
@@ -19,7 +19,7 @@ export async function listPlanOptions(
   const { data: plans } = await supabase
     .from("plans")
     .select(
-      "slug, name, price_month, plan_limits(max_generations_per_month, allowed_tool_ids, premium_templates)",
+      "slug, name, price_month, plan_limits(max_generations_per_month, max_company_profiles, allowed_tool_ids, premium_templates)",
     )
     .eq("is_active", true);
 
@@ -28,6 +28,7 @@ export async function listPlanOptions(
       const limits = firstEmbed(
         plan.plan_limits as unknown as Embed<{
           max_generations_per_month: number | null;
+          max_company_profiles?: number | null;
           allowed_tool_ids: unknown;
           premium_templates: boolean;
         }>,
@@ -40,6 +41,12 @@ export async function listPlanOptions(
         // null is meaningful here (unlimited) — only a missing limits row
         // falls back to 0, failing closed like resolvePlanLimits does.
         generationsPerMonth: limits ? limits.max_generations_per_month : 0,
+        maxCompanyProfiles:
+          limits === null
+            ? 0
+            : limits.max_company_profiles === undefined
+              ? 1
+              : limits.max_company_profiles,
         tools: Array.isArray(limits?.allowed_tool_ids)
           ? limits.allowed_tool_ids.length
           : limits?.allowed_tool_ids === "all"

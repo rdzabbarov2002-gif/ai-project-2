@@ -3,31 +3,23 @@ import { expect, test, type Page } from "@playwright/test";
 import { createUser, signIn, uniqueEmail } from "./helpers";
 
 /**
- * Accessibility and phone layout (Phase 5 criteria): every key page, at
- * 360px wide and in both themes, has no critical or serious WCAG 2.1 AA
- * violation found by axe-core, and doesn't scroll sideways.
+ * Accessibility and phone layout (Phase 5 + Sprint 7 criteria): every key
+ * page, at 360px wide and in both themes, has no critical or serious WCAG
+ * 2.1 AA violation found by axe-core, and doesn't scroll sideways.
  */
 
 const GUEST_PAGES = [
   "/",
-  "/tools",
-  "/tools/ad-generator",
-  "/templates",
   "/pricing",
   "/faq",
-  "/changelog",
   "/login",
   "/register",
   "/forgot-password",
   "/privacy",
+  "/terms",
+  "/approve/000000000000000000000000000000000000000000000000",
 ];
-const SIGNED_IN_PAGES = [
-  "/dashboard",
-  "/history",
-  "/profile",
-  "/settings/billing",
-  "/feedback",
-];
+const SIGNED_IN_PAGES = ["/campaigns", "/profile", "/settings/billing"];
 
 test.use({ viewport: { width: 360, height: 780 } });
 
@@ -60,8 +52,13 @@ for (const colorScheme of ["light", "dark"] as const) {
     // No saved choice, so the app follows the system setting (app/layout.tsx).
     test.use({ colorScheme });
 
-    test("guest pages", async ({ page }) => {
-      for (const path of GUEST_PAGES) await audit(page, path);
+    test("guest pages (no mobile bottom tab bar)", async ({ page }) => {
+      for (const path of GUEST_PAGES) {
+        await audit(page, path);
+      }
+      await page.goto("/");
+      // Public pages must not render the mobile-app fixed bottom tab bar.
+      await expect(page.locator("nav.fixed.bottom-0")).toHaveCount(0);
     });
 
     test("signed-in pages", async ({ page }) => {
@@ -70,7 +67,7 @@ for (const colorScheme of ["light", "dark"] as const) {
       await createUser(email, password);
       await page.goto("/login");
       await signIn(page, email, password);
-      await expect(page).toHaveURL(/\/dashboard$/);
+      await expect(page).toHaveURL(/\/campaigns$/);
 
       for (const path of SIGNED_IN_PAGES) await audit(page, path);
     });

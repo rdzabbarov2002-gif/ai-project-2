@@ -2,18 +2,19 @@ import type { Locale } from "@/lib/i18n/config";
 import { plural } from "@/lib/i18n/plural";
 
 /**
- * The FAQ (/faq, and the first few on the landing page). Numbers come from
- * where the app itself reads them — the plans in the database, the trial
- * length, the guest limit — so an answer can't drift from what the app
- * does. Revisit the questions with what people actually ask (support
- * email, feedback, the beta): docs/launch.md.
+ * The FAQ (/faq, and the featured questions on the landing page). Numbers
+ * come from where the app itself reads them — the plans in the database,
+ * the trial length, rate limits — so an answer can't drift from what the
+ * app actually enforces.
  */
 
 export interface FaqFacts {
-  guestLimit: number;
-  /** A plan's monthly generations: null = unlimited, undefined = not known (plans unreadable). */
+  /** A plan's monthly AI runs: null = unlimited, undefined = not known (plans unreadable). */
   freeGenerations: number | null | undefined;
   proGenerations: number | null | undefined;
+  /** Client Brand Brain profiles included in each plan (optional when plans unreadable). */
+  freeClients?: number | null | undefined;
+  proClients?: number | null | undefined;
   proPrice: number | null | undefined;
   trialDays: number;
   refundDays: number;
@@ -37,6 +38,13 @@ const allowance = (value: number | null | undefined, fallback: string) =>
       ? "unlimited generations"
       : `${value} generations a month`;
 
+const clientsEn = (value: number | null | undefined) =>
+  value === undefined
+    ? ""
+    : value === null
+      ? " and unlimited client Brand Brains"
+      : ` and up to ${plural("en", value, { one: "client Brand Brain", other: "client Brand Brains" })}`;
+
 /** The FAQ in the interface's language (lib/i18n); English by default. */
 export function faq(facts: FaqFacts, locale: Locale = "en"): FaqEntry[] {
   return locale === "ru" ? faqRu(facts) : faqEn(facts);
@@ -52,23 +60,30 @@ function faqEn(facts: FaqFacts): FaqEntry[] {
       id: "what",
       question: "What is AI Marketing Workspace?",
       answer:
-        "Tools that write marketing copy for your business — ads, emails, social posts, landing pages and articles. You fill in a few fields instead of writing prompts, and every result is written for your company, from its profile.",
+        "An AI workspace built for SMM specialists and small businesses. Set up a Brand Brain for each client, launch the 2-step Weekly Campaign Agent to build a 5- or 7-day multi-channel pack, and send a no-login approval link so clients can approve cards or request edits in one tap.",
     },
     {
-      id: "account",
-      question: "Do I need an account to try it?",
-      answer: `No. Open any tool and generate — you get ${facts.guestLimit} free generations without signing up. If you then create an account, what you made carries over to it.`,
-    },
-    {
-      id: "profile",
-      question: "How does it know about my business?",
+      id: "brand-brain",
+      question: "How does Multi-Client Brand Brain work?",
       answer:
-        "From your company profile: what you sell, to whom, and in what voice. Fill it in once — or give your website address and it's filled in for you to check — and every tool uses it.",
+        "Each client gets their own Brand Brain under Clients: niche, audience, voice, primary channels, forbidden words/clichés, and 2–3 real example posts (or auto-filled from their website). Switch active clients anytime from the sidebar — every campaign run follows that client's exact rules.",
+    },
+    {
+      id: "agent",
+      question: "How is the Weekly Campaign Agent different from ChatGPT?",
+      answer:
+        "Instead of one-off prompts, the agent runs a structured 2-step workflow. First, it reads the active client's Brand Brain plus their recent campaign topics (anti-repetition memory) to draft a full 5- or 7-day pack. Second, the Anti-AI Brand Editor removes generic AI clichés, enforces stop-words, and polishes CTAs.",
+    },
+    {
+      id: "approval",
+      question: "How does Client Approval & 1-click AI revision work?",
+      answer:
+        "Open any campaign and click Create Approval Link. Your client opens the mobile-friendly link without logging in, approves cards, or leaves a comment on anything they want changed. Back in your workspace, click Apply client feedback with AI to rewrite that card automatically using their comment and Brand Brain.",
     },
     {
       id: "cost",
       question: "How much does it cost?",
-      answer: `The free plan gives you ${allowance(facts.freeGenerations, "a monthly allowance of generations")}. ${pro} gives you ${allowance(facts.proGenerations, "more generations")} and every template. Limits reset on the first day of each month (UTC). For more, contact us about Enterprise. See the pricing page for details.`,
+      answer: `The free plan gives you ${allowance(facts.freeGenerations, "a monthly allowance of generations")}${clientsEn(facts.freeClients)}. ${pro} gives you ${allowance(facts.proGenerations, "more generations")}${clientsEn(facts.proClients)}. Limits reset on the first day of each month (UTC). For agencies needing more, contact us about Enterprise. See the pricing page for details.`,
     },
     {
       id: "trial",
@@ -79,7 +94,7 @@ function faqEn(facts: FaqFacts): FaqEntry[] {
       id: "cancel",
       question: "How do I cancel?",
       answer:
-        "Billing & Plan → Manage billing → Cancel. Your plan stays until the end of the period you paid for and isn't renewed. No emails or calls needed.",
+        "Billing → Manage billing → Cancel. Your plan stays until the end of the period you paid for and isn't renewed. No emails or calls needed.",
     },
     {
       id: "refund",
@@ -88,37 +103,31 @@ function faqEn(facts: FaqFacts): FaqEntry[] {
     },
     {
       id: "ownership",
-      question: "Who owns the text it writes?",
+      question: "Who owns the campaign copy it writes?",
       answer:
-        "You do — use it however you like. AI can get things wrong, so read it before you publish it.",
+        "You and your clients do — publish and adapt it however you like. AI can make mistakes, so always review cards before posting.",
     },
     {
       id: "ai",
-      question: "Which AI does it use, and is my data used to train it?",
+      question: "Which AI does it use, and is my client data used to train it?",
       answer:
-        "GPT, by OpenAI. What you type into a tool and your company profile are sent to OpenAI to write each result, and aren't used to train AI models. We don't sell your data or show ads.",
-    },
-    {
-      id: "results",
-      question: "Where are my results?",
-      answer:
-        "Signed in, every result is saved in History with the inputs that made it. From there you can copy it, mark it as a favorite, or use the same inputs again.",
+        "We use commercial AI provider APIs (OpenAI / Anthropic). Your campaign goals and client Brand Brain are sent strictly to generate and edit your cards, and aren't used to train AI models. Client approval links never expose your Brand Brain guardrails, forbidden words, or editor notes.",
     },
     {
       id: "blocked",
-      question: "Why can't I generate right now?",
-      answer: `Either this month's generations are used up — your dashboard shows what's left, and the count resets on the first of the month — or you made more than ${facts.perMinute} in a minute; wait a moment. If the AI provider is busy, try again shortly.`,
+      question: "Why can't I run the agent right now?",
+      answer: `Either this month's generations are used up — check Billing to see what's left, and the count resets on the first of the month (UTC) — or you ran more than ${facts.perMinute} requests in a minute; wait a moment. If the AI provider is busy, try again shortly.`,
     },
     {
       id: "delete",
       question: "How do I delete my account?",
       answer:
-        "Billing & Plan → Delete account. It deletes your account, company profile and every result at once, and ends a paid subscription immediately.",
+        "Billing → Delete account. It deletes your account, client Brand Brains, and all saved campaigns at once, and cancels any paid subscription immediately.",
     },
     {
       id: "contact",
       question: "How do I reach you?",
-      answer: `Email ${facts.supportEmail} — we answer within ${facts.supportResponseHours} hours. Signed in, you can also use "Send feedback" at the bottom of any page.`,
+      answer: `Email ${facts.supportEmail} — we answer within ${facts.supportResponseHours} hours.`,
     },
   ];
 }
@@ -129,6 +138,13 @@ const allowanceRu = (value: number | null | undefined, fallback: string) =>
     : value === null
       ? "безлимитные генерации"
       : `${plural("ru", value, { one: "генерацию", few: "генерации", many: "генераций", other: "генерации" })} в месяц`;
+
+const clientsRu = (value: number | null | undefined) =>
+  value === undefined
+    ? ""
+    : value === null
+      ? " и безлимитные профили клиентов"
+      : ` и до ${plural("ru", value, { one: "профиля клиента", few: "профилей клиентов", many: "профилей клиентов", other: "профиля клиента" })}`;
 
 function faqRu(facts: FaqFacts): FaqEntry[] {
   const pro =
@@ -142,34 +158,41 @@ function faqRu(facts: FaqFacts): FaqEntry[] {
       id: "what",
       question: "Что такое AI Marketing Workspace?",
       answer:
-        "Инструменты, которые пишут маркетинговые тексты для вашего бизнеса — рекламу, письма, посты, лендинги и статьи. Вместо промптов вы заполняете несколько полей, и каждый результат пишется под вашу компанию, по её профилю.",
+        "Рабочее пространство для SMM-специалистов и малого бизнеса. Вы настраиваете Brand Brain под каждого клиента, запускаете 2-шагового агента недельной кампании на 5 или 7 дней и отправляете клиенту ссылку на согласование без регистрации.",
     },
     {
-      id: "account",
-      question: "Нужен ли аккаунт, чтобы попробовать?",
-      answer: `Нет. Откройте любой инструмент и создавайте — без регистрации доступно ${plural("ru", facts.guestLimit, { one: "бесплатная генерация", few: "бесплатные генерации", many: "бесплатных генераций", other: "бесплатной генерации" })}. Если потом создадите аккаунт, всё созданное перейдёт в него.`,
-    },
-    {
-      id: "profile",
-      question: "Откуда сервис знает о моём бизнесе?",
+      id: "brand-brain",
+      question: "Как работает Brand Brain для нескольких клиентов?",
       answer:
-        "Из профиля компании: что вы продаёте, кому и каким тоном. Заполните его один раз — или укажите адрес сайта, и он заполнится сам, а вы проверите, — и его будет использовать каждый инструмент.",
+        "В разделе «Клиенты» у каждого проекта свой профиль: ниша, аудитория, тон общения, площадки, стоп-слова и 2–3 примера реальных постов (можно автозаполнить по сайту). Переключайте активного клиента в меню — агент всегда опирается именно на его правила.",
+    },
+    {
+      id: "agent",
+      question: "Чем агент недельной кампании отличается от ChatGPT?",
+      answer:
+        "Вместо разрозненных промптов работает 2-шаговый агент. На первом шаге он читает Brand Brain клиента и прошлые темы (память анти-повторов) и собирает структурированный контент-пак на 5 или 7 дней. На втором шаге анти-ИИ редактор убирает штампы, проверяет стоп-слова и усиливает CTA.",
+    },
+    {
+      id: "approval",
+      question: "Как работает ссылка на согласование и правка ИИ в 1 клик?",
+      answer:
+        "Откройте кампанию и нажмите «Создать ссылку для клиента». Клиент открывает мобильный портал без входа в аккаунт, согласовывает карточки или пишет комментарий к правкам. У себя в кабинете нажмите «Применить правки клиента с ИИ» — карточка перепишется с учётом комментария и Brand Brain.",
     },
     {
       id: "cost",
       question: "Сколько это стоит?",
-      answer: `Бесплатный тариф даёт ${allowanceRu(facts.freeGenerations, "ежемесячный лимит генераций")}. ${pro} даёт ${allowanceRu(facts.proGenerations, "больше генераций")} и все шаблоны. Лимиты обновляются первого числа каждого месяца (UTC). Если нужно больше, свяжитесь с нами насчёт корпоративного тарифа. Подробности — на странице цен.`,
+      answer: `Бесплатный тариф даёт ${allowanceRu(facts.freeGenerations, "ежемесячный лимит генераций")}${clientsRu(facts.freeClients)}. ${pro} даёт ${allowanceRu(facts.proGenerations, "больше генераций")}${clientsRu(facts.proClients)}. Лимиты обновляются первого числа каждого месяца (UTC). Для агентств есть тариф Enterprise — напишите нам. Подробности на странице цен.`,
     },
     {
       id: "trial",
       question: "Как работает бесплатный пробный период?",
-      answer: `Первая подписка Pro начинается с ${days(facts.trialDays)} бесплатно. Карту вы указываете сразу, а списание будет, когда пробный период закончится, — если не отмените раньше, тогда вы ничего не платите. Один пробный период на человека.`,
+      answer: `Первая подписка Pro начинается с ${days(facts.trialDays)} бесплатно. Карту вы указываете сразу, а списание происходит по окончании пробного периода — если отменить раньше, ничего не спишется. Один пробный период на аккаунт.`,
     },
     {
       id: "cancel",
       question: "Как отменить подписку?",
       answer:
-        "«Тариф и оплата» → «Управлять оплатой» → «Отменить». Тариф действует до конца оплаченного периода и не продлевается. Писать или звонить не нужно.",
+        "«Тариф» → «Управлять оплатой» → «Отменить». Тариф действует до конца оплаченного периода и не продлевается. Писать или звонить не нужно.",
     },
     {
       id: "refund",
@@ -178,37 +201,31 @@ function faqRu(facts: FaqFacts): FaqEntry[] {
     },
     {
       id: "ownership",
-      question: "Кому принадлежат созданные тексты?",
+      question: "Кому принадлежат тексты кампаний?",
       answer:
-        "Вам — используйте их как угодно. ИИ может ошибаться, поэтому перечитайте текст перед публикацией.",
+        "Вам и вашим клиентам — публикуйте и редактируйте их как угодно. ИИ может ошибаться, поэтому проверяйте карточки перед публикацией.",
     },
     {
       id: "ai",
-      question: "Какой ИИ используется и обучают ли его на моих данных?",
+      question: "Какой ИИ используется и обучают ли его на данных клиентов?",
       answer:
-        "GPT от компании OpenAI. То, что вы вводите в инструмент, и профиль компании отправляются в OpenAI, чтобы написать каждый результат, и не используются для обучения моделей. Мы не продаём ваши данные и не показываем рекламу.",
-    },
-    {
-      id: "results",
-      question: "Где мои результаты?",
-      answer:
-        "После входа каждый результат сохраняется в «Истории» вместе с данными, по которым он создан. Оттуда его можно скопировать, добавить в избранное или повторить с теми же данными.",
+        "Мы используем коммерческие API ИИ-провайдеров (OpenAI / Anthropic). Цели кампаний и Brand Brain передаются только для генерации и редактуры карточек и не используются для обучения моделей. По публичной ссылке согласования клиент никогда не видит ваши стоп-слова, примеры постов и заметки ИИ-редактора.",
     },
     {
       id: "blocked",
-      question: "Почему сейчас не получается создать текст?",
-      answer: `Либо закончился лимит на этот месяц — сколько осталось, видно в кабинете, а обновляется лимит первого числа, — либо вы сделали больше ${plural("ru", facts.perMinute, { one: "генерации", few: "генераций", many: "генераций", other: "генерации" })} за минуту; подождите немного. Если сервис ИИ перегружен, попробуйте чуть позже.`,
+      question: "Почему сейчас не удаётся запустить агента?",
+      answer: `Либо исчерпан месячный лимит — остаток виден в разделе «Тариф», обновление происходит первого числа (UTC), — либо вы сделали больше ${plural("ru", facts.perMinute, { one: "запроса", few: "запросов", many: "запросов", other: "запроса" })} за минуту; подождите немного. Если ИИ-провайдер перегружен, попробуйте чуть позже.`,
     },
     {
       id: "delete",
       question: "Как удалить аккаунт?",
       answer:
-        "«Тариф и оплата» → «Удалить аккаунт». Удаляются сразу аккаунт, профиль компании и все результаты, а платная подписка сразу заканчивается.",
+        "«Тариф» → «Удалить аккаунт». Удаляются сразу аккаунт, все профили клиентов и кампании, а платная подписка отменяется немедленно.",
     },
     {
       id: "contact",
       question: "Как с вами связаться?",
-      answer: `Напишите на ${facts.supportEmail} — ответим в течение ${plural("ru", facts.supportResponseHours, { one: "часа", few: "часов", many: "часов", other: "часа" })}. После входа можно также нажать «Написать отзыв» внизу любой страницы.`,
+      answer: `Напишите на ${facts.supportEmail} — ответим в течение ${plural("ru", facts.supportResponseHours, { one: "часа", few: "часов", many: "часов", other: "часа" })}.`,
     },
   ];
 }

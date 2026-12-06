@@ -32,5 +32,5 @@ export async function updatePassword(
     return { error: authErrorMessage(error.message, t) };
   }
 
-  redirect("/dashboard");
+  redirect("/campaigns");
 }

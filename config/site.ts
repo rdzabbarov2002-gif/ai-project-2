@@ -6,9 +6,9 @@
  */
 export const site = {
   name: "AI Marketing Workspace",
-  title: "AI Marketing Workspace — marketing copy for your business, in seconds",
+  title: "AI Marketing Workspace — Weekly SMM Campaigns & Client Approval",
   description:
-    "AI-powered marketing tools for small businesses — ads, emails and social posts generated from one company profile.",
+    "Multi-client Brand Brain, a 2-step Weekly Campaign AI Agent with an Anti-AI Editor, and a no-login Client Approval Portal with 1-click AI revisions.",
   /** A first payment can be refunded within this many days (Terms, FAQ). */
   refundDays: 14,
   /** Notice before a price change reaches a subscriber (Terms). */

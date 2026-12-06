@@ -8,7 +8,17 @@ import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { CampaignGeneratorForm } from "@/components/campaigns/CampaignGeneratorForm";
 
-export default async function CampaignsPage() {
+/** The goal field's own limit (lib/agent/schemas.ts). */
+const GOAL_MAX_LENGTH = 1500;
+
+export default async function CampaignsPage(props: {
+  searchParams: Promise<{ goal?: string | string[] }>;
+}) {
+  const { goal: goalParam } = await props.searchParams;
+  // Sprint 7: the homepage hero's quick-start box sends ?goal=… here
+  // (straight, or through sign-up) — it pre-fills the agent's form.
+  const initialGoal =
+    typeof goalParam === "string" ? goalParam.trim().slice(0, GOAL_MAX_LENGTH) : "";
   const user = await requireUser();
   const supabase = await createClient();
   const [locale, t] = await Promise.all([getLocale(), getMessages()]);
@@ -78,6 +88,7 @@ export default async function CampaignsPage() {
 
       <CampaignGeneratorForm
         defaultLanguage={locale}
+        initialGoal={initialGoal}
         defaultChannels={activeClient?.primary_channels ?? []}
       />
 

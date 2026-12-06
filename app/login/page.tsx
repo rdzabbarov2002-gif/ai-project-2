@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/Card";
 import { Logo } from "@/components/layout/Logo";
 import { LegalLinks } from "@/components/layout/LegalLinks";
 import { useMessages } from "@/components/providers/LocaleProvider";
+import { resolveNextWithGoal } from "@/lib/safe-redirect";
 
 const initialState: AuthFormState = { error: null };
 
@@ -29,12 +30,12 @@ function SubmitButton() {
 // <Suspense> boundary to avoid a "should be wrapped in a suspense boundary"
 // build error on `next build`. A plain prop has no such requirement.
 export default function LoginPage(props: {
-  searchParams: Promise<{ next?: string; error?: string }>;
+  searchParams: Promise<{ next?: string; goal?: string; error?: string }>;
 }) {
   const t = useMessages();
   const searchParams = use(props.searchParams);
   const [state, formAction] = useActionState(signIn, initialState);
-  const next = searchParams.next ?? "/dashboard";
+  const next = resolveNextWithGoal(searchParams.next, searchParams.goal, "/campaigns");
   const linkError = searchParams.error === "confirmation" ? t.auth.badConfirmation : null;
 
   return (
@@ -74,7 +75,14 @@ export default function LoginPage(props: {
         </form>
         <p className="text-sm text-ink-600">
           {t.auth.noAccount}{" "}
-          <Link href="/register" className="text-accent underline">
+          <Link
+            href={
+              next !== "/campaigns"
+                ? `/register?next=${encodeURIComponent(next)}`
+                : "/register"
+            }
+            className="text-accent underline"
+          >
             {t.auth.createOne}
           </Link>
         </p>

@@ -6,7 +6,7 @@ import { getLocale, getMessages } from "@/lib/i18n/server";
 
 export const metadata = pageMetadata(
   "FAQ",
-  "Trying it without an account, plans and the free trial, cancelling and refunds, your data, and how to reach us.",
+  "Multi-client Brand Brain, the 2-step Weekly Campaign Agent, no-login Client Approval links, plans, trials, and data privacy.",
   "/faq",
 );
 
