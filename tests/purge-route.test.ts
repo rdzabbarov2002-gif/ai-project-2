@@ -38,10 +38,12 @@ describe("GET /api/cron/purge-expired", () => {
       guest_sessions: () => ({ count: 3 }),
       rate_limit_events: () => ({ count: 120 }),
     });
-    createAdminClient.mockReturnValue(client);
+    const rpc = vi.fn().mockResolvedValue({ error: null });
+    createAdminClient.mockReturnValue(Object.assign(client, { rpc }));
 
     const res = await call("Bearer cron-secret");
     expect(res.status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith("purge_campaign_reservations");
     expect(await res.json()).toEqual({ guestSessions: 3, rateLimitEvents: 120 });
 
     const sessions = queries.find((q) => q.table === "guest_sessions")!;
@@ -61,7 +63,9 @@ describe("GET /api/cron/purge-expired", () => {
       guest_sessions: () => ({ error: { message: "timeout" } }),
       rate_limit_events: () => ({ count: 0 }),
     });
-    createAdminClient.mockReturnValue(client);
+    createAdminClient.mockReturnValue(
+      Object.assign(client, { rpc: vi.fn().mockResolvedValue({ error: null }) }),
+    );
 
     expect((await call("Bearer cron-secret")).status).toBe(500);
     // The other delete still ran.

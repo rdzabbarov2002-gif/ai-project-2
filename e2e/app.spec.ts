@@ -185,6 +185,110 @@ test("hero goal prefills Weekly Campaign Agent, shares public approval link, and
   await expect(page.getByText("Rewritten Card From Feedback")).toBeVisible();
 });
 
+test("new user can launch a Russian campaign and replay a lost response for one slot", async ({
+  page,
+}) => {
+  const email = uniqueEmail("no-profile");
+  const userId = await createUser(email, "e2e-password-1");
+  await page.goto("/login");
+  await signIn(page, email, "e2e-password-1");
+  await expect(page).toHaveURL(/\/campaigns$/);
+  await page.getByLabel("Campaign goal or promo focus").fill("Запуск кофейни");
+  await page
+    .getByRole("group", { name: "Output language" })
+    .getByRole("button", { name: "RU", exact: true })
+    .click();
+  const submitted = page.waitForRequest(
+    (req) => req.method() === "POST" && req.url().endsWith("/api/agent/campaign"),
+  );
+  await page.getByRole("button", { name: "Generate campaign pack" }).click();
+  const data = (await submitted).postDataJSON();
+  await expect(page).toHaveURL(/\/campaigns\/[0-9a-f-]+$/);
+  const replay = await page.request.post("/api/agent/campaign", { data });
+  expect(replay.status()).toBe(200);
+  const result = await replay.json();
+  expect(page.url()).toMatch(new RegExp(result.campaignId + "$"));
+  expect(result.campaign.company_profile_id).toBeNull();
+  expect(result.items).toHaveLength(7);
+  expect(
+    await adminSelect("usage_counters", "select=generations_count&user_id=eq." + userId),
+  ).toEqual([{ generations_count: 1 }]);
+});
+
+test("retrying the mounted form after switching clients does not replay the previous campaign", async ({
+  page,
+}) => {
+  const email = uniqueEmail("switch-client-retry");
+  const password = "e2e-password-1";
+  const userId = await createUser(email, password);
+  const firstProfile = crypto.randomUUID();
+  const secondProfile = crypto.randomUUID();
+  await adminInsert("company_profiles", {
+    id: firstProfile,
+    user_id: userId,
+    name: "First roaster",
+  });
+  await adminInsert("company_profiles", {
+    id: secondProfile,
+    user_id: userId,
+    name: "Second roaster",
+  });
+  await page
+    .context()
+    .addCookies([
+      { name: "active_client_id", value: firstProfile, url: "http://localhost:3000" },
+    ]);
+  await page.goto("/login");
+  await signIn(page, email, password);
+  await expect(page).toHaveURL(/\/campaigns$/);
+
+  const client = page.getByRole("combobox", { name: "Switch active client" });
+  await expect(client).toHaveValue(firstProfile);
+  const goal = page.getByLabel("Campaign goal or promo focus");
+  const submit = page.getByRole("button", { name: "Generate campaign pack" });
+  await goal.fill("Launch our new coffee menu");
+
+  let firstBody: unknown;
+  let firstCampaignId: string | undefined;
+  await page.route(
+    "**/api/agent/campaign",
+    async (route) => {
+      firstBody = route.request().postDataJSON();
+      const response = await route.fetch();
+      expect(response.ok()).toBe(true);
+      const result = await response.json();
+      expect(result.campaign.company_profile_id).toBe(firstProfile);
+      firstCampaignId = result.campaignId;
+      await route.abort();
+    },
+    { times: 1 },
+  );
+  await submit.click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Network error." }),
+  ).toBeVisible();
+
+  await client.selectOption(secondProfile);
+  await expect(client).toHaveValue(secondProfile);
+  await expect(client).toBeEnabled();
+  await expect(goal).toHaveValue("Launch our new coffee menu");
+
+  const retried = page.waitForResponse((response) =>
+    response.url().endsWith("/api/agent/campaign"),
+  );
+  await submit.click();
+  const response = await retried;
+  expect(response.request().postDataJSON()).toEqual(firstBody);
+  expect(response.ok()).toBe(true);
+  const result = await response.json();
+  expect(result.campaign.company_profile_id).toBe(secondProfile);
+  expect(result.campaignId).not.toBe(firstCampaignId);
+  await expect(page).toHaveURL(new RegExp("/campaigns/" + result.campaignId + "$"));
+  expect(
+    await adminSelect("usage_counters", "select=generations_count&user_id=eq." + userId),
+  ).toEqual([{ generations_count: 2 }]);
+});
+
 test("the server refuses a campaign run over the plan's monthly limit", async ({
   page,
 }) => {

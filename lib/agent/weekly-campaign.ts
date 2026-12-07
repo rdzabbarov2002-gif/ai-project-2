@@ -1,15 +1,15 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
+import { persistCampaignOperation } from "./campaign-reservation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Tables } from "@/lib/supabase/database.types";
 import { createClient as createUserClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { getProvider, AIProviderError } from "@/lib/ai-provider";
+import { getProvider, AIProviderError, type AIProviderName } from "@/lib/ai-provider";
 import { appSettings } from "@/config/settings";
 import { signedInUserId } from "@/lib/generation/identity";
 import { resolvePlanLimits } from "@/lib/generation/plan";
 import { selectProviderAndModel } from "@/lib/generation/pipeline";
-import { currentMonthPeriod } from "@/lib/generation/period";
-import { claimGenerationSlot, releaseGenerationSlot } from "@/lib/generation/save";
 import { GenerationError } from "@/lib/generation/errors";
 import { formatCompanyContextLines, stripBoundaryTags } from "@/lib/generation/prompt";
 import type { CompanyContext } from "@/lib/generation/company-context";
@@ -19,7 +19,6 @@ import {
   type CompanyProfileRecord,
 } from "@/lib/company-profiles/active";
 import { isOverRateLimit } from "@/lib/limits/rateLimit";
-import { track } from "@/lib/analytics";
 import { logger } from "@/lib/logger";
 import { firstEmbed, type Embed } from "@/lib/supabase/embed";
 import {
@@ -51,6 +50,8 @@ export interface RegenerateCampaignItemResult {
 }
 
 const ANTI_REPETITION_LIMIT = 20;
+// Both AI steps share the 60s route budget, leaving time to commit the result.
+const CAMPAIGN_AI_BUDGET_MS = 50_000;
 
 const EDITOR_FALLBACK_NOTES: Record<CampaignLanguage, string> = {
   ru: "Авто-редактор был временно недоступен — сохранена проверенная версия кампании из Шага 1. Вы можете отредактировать или перегенерировать любую карточку вручную.",
@@ -66,7 +67,9 @@ const EDITOR_FALLBACK_NOTES: Record<CampaignLanguage, string> = {
  */
 export async function runWeeklyCampaignAgent(
   rawInput: unknown,
+  requestId: string = randomUUID(),
 ): Promise<WeeklyCampaignAgentResult> {
+  const aiDeadline = Date.now() + CAMPAIGN_AI_BUDGET_MS;
   const userClient = await createUserClient();
   const userId = await signedInUserId(userClient);
   if (!userId) {
@@ -104,183 +107,171 @@ export async function runWeeklyCampaignAgent(
   const planLimits = await resolvePlanLimits(userClient, { type: "user", userId });
   const { providerName, model } = selectProviderAndModel(planLimits);
 
-  const period = currentMonthPeriod();
-  const claimed = await claimGenerationSlot(
-    adminClient,
+  // Resolve the profile before looking up a receipt. Use this same snapshot
+  // for the request key, prompts, recent topics and saved campaign.
+  const activeProfile = await getActiveCompanyProfile(
+    userClient,
     userId,
-    period,
-    planLimits.maxGenerationsPerMonth,
+    undefined,
+    true,
   );
-  if (!claimed.allowed) {
-    await track("generation_blocked", userId, {
-      reason: "usage_limit_reached",
-      tool: "weekly-campaign-agent",
-    });
-    throw new GenerationError(
-      "usage_limit_reached",
-      429,
-      "You've reached your generation limit for this period.",
-    );
-  }
+  const companyProfileId = activeProfile?.id ?? null;
 
-  let activeProfile: CompanyProfileRecord | null = null;
-  let companyContext: CompanyContext | null = null;
-  let step1Draft: CampaignDraft;
-  let aiProviderUsed: string;
-  let aiModelUsed: string;
-  let totalInputTokens = 0;
-  let totalOutputTokens = 0;
-
-  // Step 0 context loading + Step 1 Producer: release the reserved quota slot
-  // if anything fails before we hold a valid Step 1 campaign pack.
-  try {
-    activeProfile = await getActiveCompanyProfile(userClient, userId);
-    companyContext = profileToContext(activeProfile);
-    const recentTopics = await fetchRecentCampaignTopics(
-      userClient,
-      userId,
-      activeProfile?.id ?? null,
-    );
-
-    const step1Response = await getProvider(providerName).generate({
-      systemPrompt: buildProducerSystemPrompt(input),
-      userPrompt: buildProducerUserPrompt({
-        input,
-        context: companyContext,
-        recentTopics,
-      }),
-      model,
-      maxTokens: appSettings.maxOutputTokens,
-    });
-
-    step1Draft = parseAgentJson(step1Response.text, CampaignDraftSchema);
-    aiProviderUsed = step1Response.provider;
-    aiModelUsed = step1Response.model;
-    totalInputTokens += step1Response.usage.inputTokens;
-    totalOutputTokens += step1Response.usage.outputTokens;
-  } catch (error) {
-    await releaseGenerationSlot(adminClient, userId, period);
-    if (error instanceof AIProviderError) throw error;
-    logger.error("weekly-campaign: step 1 producer failed", { error });
-    throw new GenerationError(
-      "generation_failed",
-      502,
-      "Something went wrong generating your campaign pack. Please try again.",
-    );
-  }
-
-  // Step 2: Anti-AI Brand Editor reflection. Wrapped in a graceful fallback so
-  // a transient failure, timeout, or invalid JSON never loses Step 1's output.
-  let finalTitle = step1Draft.campaignTitle;
-  let finalItems: CampaignItemDraft[] = step1Draft.items;
-  let editorNotes = EDITOR_FALLBACK_NOTES[input.language];
-
-  try {
-    const step2Response = await getProvider(providerName).generate({
-      systemPrompt: buildEditorSystemPrompt(input.language),
-      userPrompt: buildEditorUserPrompt({
-        input,
-        context: companyContext,
-        draft: step1Draft,
-      }),
-      model,
-      maxTokens: appSettings.maxOutputTokens,
-    });
-
-    totalInputTokens += step2Response.usage.inputTokens;
-    totalOutputTokens += step2Response.usage.outputTokens;
-
-    const refined = parseAgentJson(step2Response.text, CampaignEditorOutputSchema);
-    if (refined.items.length !== step1Draft.items.length) {
-      throw new Error(
-        `Editor item count mismatch: expected ${step1Draft.items.length}, got ${refined.items.length}`,
-      );
-    }
-
-    finalTitle = refined.campaignTitle ?? step1Draft.campaignTitle;
-    finalItems = refined.items;
-    editorNotes = refined.editorNotes;
-  } catch (editorError) {
-    logger.warn("weekly-campaign: step 2 editor fallback used", { error: editorError });
-  }
-
-  // Step 3: Persist campaign and structured day cards.
-  const { data: campaignRow, error: campaignError } = await adminClient
-    .from("campaigns")
-    .insert({
-      user_id: userId,
-      company_profile_id: activeProfile?.id ?? null,
-      title: finalTitle,
-      goal: input.goal,
-      status: "draft",
-      days_count: input.daysCount,
-      editor_notes: editorNotes,
-      ai_provider: aiProviderUsed,
-      ai_model: aiModelUsed,
-      input_tokens: totalInputTokens,
-      output_tokens: totalOutputTokens,
-    })
-    .select("*")
-    .single();
-
-  if (campaignError || !campaignRow) {
-    logger.error("weekly-campaign: insert campaign failed", {
-      error: campaignError ?? "no row returned",
-    });
-    throw new GenerationError(
-      "internal_error",
-      500,
-      "Failed to save your campaign. Please try again.",
-    );
-  }
-
-  const rowsToInsert = finalItems.map((item, index) => ({
-    campaign_id: campaignRow.id,
-    user_id: userId,
-    day_number: item.dayNumber,
-    channel: item.channel,
-    format: item.format,
-    title: item.title,
-    body: item.body,
-    cta: item.cta || null,
-    visual_idea: item.visualIdea || null,
-    status: "draft",
-    sort_order: index,
-  }));
-
-  const { data: itemRows, error: itemsError } = await adminClient
-    .from("campaign_items")
-    .insert(rowsToInsert)
-    .select("*");
-
-  if (itemsError || !itemRows) {
-    logger.error("weekly-campaign: insert campaign_items failed", {
-      error: itemsError ?? "no rows returned",
-    });
-    await adminClient.from("campaigns").delete().eq("id", campaignRow.id);
-    throw new GenerationError(
-      "internal_error",
-      500,
-      "Failed to save campaign items. Please try again.",
-    );
-  }
-
-  const sortedItems = [...itemRows].sort(
-    (a, b) => a.day_number - b.day_number || a.sort_order - b.sort_order,
-  );
-
-  await track("generation_completed", userId, {
+  const { resultId, remaining } = await persistCampaignOperation({
+    admin: adminClient,
+    userId,
+    requestId,
+    input,
+    limit: planLimits.maxGenerationsPerMonth,
     tool: "weekly-campaign-agent",
-    daysCount: input.daysCount,
-    guest: false,
+    companyProfileId,
+    properties: { daysCount: input.daysCount },
+    produce: async () => {
+      let step1Draft: CampaignDraft;
+      let aiProviderUsed: string;
+      let aiModelUsed: string;
+      let totalInputTokens = 0;
+      let totalOutputTokens = 0;
+
+      const companyContext = profileToContext(activeProfile);
+      const recentTopics = await fetchRecentCampaignTopics(
+        userClient,
+        userId,
+        companyProfileId,
+      );
+
+      try {
+        const step1Response = await getProvider(providerName).generate({
+          systemPrompt: buildProducerSystemPrompt(input),
+          userPrompt: buildProducerUserPrompt({
+            input,
+            context: companyContext,
+            recentTopics,
+          }),
+          model,
+          maxTokens: appSettings.maxOutputTokens,
+          timeoutMs: remainingAiTime(aiDeadline, providerName),
+        });
+
+        logger.info("weekly-campaign: provider usage", {
+          requestId,
+          step: "producer",
+          provider: step1Response.provider,
+          model: step1Response.model,
+          ...step1Response.usage,
+        });
+        step1Draft = parseAgentJson(step1Response.text, CampaignDraftSchema);
+        validateCampaignDays(step1Draft.items, input.daysCount);
+        aiProviderUsed = step1Response.provider;
+        aiModelUsed = step1Response.model;
+        totalInputTokens += step1Response.usage.inputTokens;
+        totalOutputTokens += step1Response.usage.outputTokens;
+      } catch (error) {
+        if (error instanceof AIProviderError) throw error;
+        logger.error("weekly-campaign: step 1 producer failed", { error, requestId });
+        throw new GenerationError(
+          "generation_failed",
+          502,
+          "Something went wrong generating your campaign pack. Please try again.",
+        );
+      }
+
+      // Step 2: Anti-AI Brand Editor reflection. Wrapped in a graceful fallback so
+      // a transient failure, timeout, or invalid JSON never loses Step 1's output.
+      let finalTitle = step1Draft.campaignTitle;
+      let finalItems: CampaignItemDraft[] = step1Draft.items;
+      let editorNotes = EDITOR_FALLBACK_NOTES[input.language];
+
+      try {
+        const step2Response = await getProvider(providerName).generate({
+          systemPrompt: buildEditorSystemPrompt(input.language),
+          userPrompt: buildEditorUserPrompt({
+            input,
+            context: companyContext,
+            draft: step1Draft,
+          }),
+          model,
+          maxTokens: appSettings.maxOutputTokens,
+          timeoutMs: remainingAiTime(aiDeadline, providerName),
+        });
+
+        logger.info("weekly-campaign: provider usage", {
+          requestId,
+          step: "editor",
+          provider: step2Response.provider,
+          model: step2Response.model,
+          ...step2Response.usage,
+        });
+        totalInputTokens += step2Response.usage.inputTokens;
+        totalOutputTokens += step2Response.usage.outputTokens;
+
+        const refined = parseAgentJson(step2Response.text, CampaignEditorOutputSchema);
+        validateCampaignDays(refined.items, input.daysCount);
+
+        finalTitle = refined.campaignTitle ?? step1Draft.campaignTitle;
+        finalItems = refined.items;
+        editorNotes = refined.editorNotes;
+      } catch (editorError) {
+        logger.warn("weekly-campaign: step 2 editor fallback used", {
+          error: editorError,
+          requestId,
+        });
+      }
+
+      return {
+        company_profile_id: companyProfileId,
+        title: finalTitle,
+        goal: input.goal,
+        days_count: input.daysCount,
+        editor_notes: editorNotes,
+        ai_provider: aiProviderUsed,
+        ai_model: aiModelUsed,
+        input_tokens: totalInputTokens,
+        output_tokens: totalOutputTokens,
+        items: finalItems,
+      };
+    },
   });
 
-  return {
-    campaignId: campaignRow.id,
-    campaign: campaignRow,
-    items: sortedItems,
-    remaining: claimed.remaining,
-  };
+  // Read through owner RLS on first delivery and replay. The receipt is already committed.
+  const { data: campaign, error } = await userClient
+    .from("campaigns")
+    .select("*, campaign_items(*)")
+    .eq("id", resultId)
+    .eq("user_id", userId)
+    .single();
+  if (error || !campaign) throw deliveryError(requestId, error);
+  const { campaign_items, ...row } = campaign;
+  const items = campaign_items.sort(
+    (a, b) => a.day_number - b.day_number || a.sort_order - b.sort_order,
+  );
+  return { campaignId: resultId, campaign: row, items, remaining };
+}
+
+function deliveryError(requestId: string, error: unknown) {
+  logger.error("weekly-campaign: reading committed result failed", { requestId, error });
+  return new GenerationError(
+    "campaign_delivery_failed",
+    503,
+    "Your result was saved. Reload the campaigns page to view it.",
+  );
+}
+
+function remainingAiTime(deadline: number, provider: AIProviderName) {
+  const remaining = deadline - Date.now();
+  if (remaining <= 0)
+    throw new AIProviderError(provider, "timeout", "Campaign deadline reached");
+  return remaining;
+}
+
+function validateCampaignDays(items: CampaignItemDraft[], days: number) {
+  if (
+    items.length !== days ||
+    new Set(items.map((item) => item.dayNumber)).size !== days ||
+    items.some((item) => item.dayNumber > days)
+  ) {
+    throw new Error("Campaign must contain one card per requested day");
+  }
 }
 
 /**
@@ -290,7 +281,9 @@ export async function runWeeklyCampaignAgent(
  */
 export async function regenerateCampaignItem(
   rawInput: unknown,
+  requestId: string = randomUUID(),
 ): Promise<RegenerateCampaignItemResult> {
+  const aiDeadline = Date.now() + CAMPAIGN_AI_BUDGET_MS;
   const userClient = await createUserClient();
   const userId = await signedInUserId(userClient);
   if (!userId) {
@@ -311,15 +304,16 @@ export async function regenerateCampaignItem(
   }
   const input = parsedInput.data;
 
-  const { data: existingItem } = await userClient
+  const { data: existingItem, error: lookupError } = await userClient
     .from("campaign_items")
     .select(
-      "id, campaign_id, user_id, day_number, channel, format, title, body, cta, visual_idea, status, sort_order, campaigns!inner(id, title, goal, company_profile_id, input_tokens, output_tokens)",
+      "id, campaign_id, user_id, day_number, channel, format, title, body, cta, visual_idea, status, sort_order, campaigns!inner(id, title, goal, company_profile_id)",
     )
     .eq("id", input.itemId)
     .eq("user_id", userId)
     .maybeSingle();
 
+  if (lookupError) throw lookupError;
   if (!existingItem) {
     throw new GenerationError("not_found", 404, "Campaign card not found.");
   }
@@ -330,8 +324,6 @@ export async function regenerateCampaignItem(
       title: string;
       goal: string;
       company_profile_id: string | null;
-      input_tokens: number | null;
-      output_tokens: number | null;
     }>,
   );
 
@@ -352,113 +344,80 @@ export async function regenerateCampaignItem(
   const planLimits = await resolvePlanLimits(userClient, { type: "user", userId });
   const { providerName, model } = selectProviderAndModel(planLimits);
 
-  const period = currentMonthPeriod();
-  const claimed = await claimGenerationSlot(
-    adminClient,
+  const profile = await resolveProfileForCampaign(
+    userClient,
     userId,
-    period,
-    planLimits.maxGenerationsPerMonth,
+    parentCampaign?.company_profile_id ?? null,
   );
-  if (!claimed.allowed) {
-    await track("generation_blocked", userId, {
-      reason: "usage_limit_reached",
-      tool: "weekly-campaign-regenerate-item",
-    });
-    throw new GenerationError(
-      "usage_limit_reached",
-      429,
-      "You've reached your generation limit for this period.",
-    );
-  }
 
-  let regenerated;
-  let aiUsage = { inputTokens: 0, outputTokens: 0 };
-  try {
-    const profile = await resolveProfileForCampaign(
-      userClient,
-      userId,
-      parentCampaign?.company_profile_id ?? null,
-    );
-    const context = profileToContext(profile);
-    const language: CampaignLanguage =
-      input.language ?? detectLanguage(`${existingItem.title} ${existingItem.body}`);
-
-    const aiResponse = await getProvider(providerName).generate({
-      systemPrompt: buildRegenerateItemSystemPrompt(language),
-      userPrompt: buildRegenerateItemUserPrompt({
-        context,
-        campaignGoal: parentCampaign?.goal ?? "",
-        dayNumber: existingItem.day_number,
-        channel: existingItem.channel,
-        format: existingItem.format,
-        currentTitle: existingItem.title,
-        currentBody: existingItem.body,
-        currentCta: existingItem.cta ?? "",
-        instruction: input.instruction,
-      }),
-      model,
-      maxTokens: appSettings.maxOutputTokens,
-    });
-
-    regenerated = parseAgentJson(aiResponse.text, RegeneratedCampaignItemOutputSchema);
-    aiUsage = aiResponse.usage;
-  } catch (error) {
-    await releaseGenerationSlot(adminClient, userId, period);
-    if (error instanceof AIProviderError) throw error;
-    logger.error("weekly-campaign: regenerate item failed", { error });
-    throw new GenerationError(
-      "generation_failed",
-      502,
-      "Failed to regenerate this card. Please try again.",
-    );
-  }
-
-  const { data: updatedItem, error: updateError } = await adminClient
-    .from("campaign_items")
-    .update({
-      title: regenerated.title,
-      body: regenerated.body,
-      cta: regenerated.cta || null,
-      visual_idea: regenerated.visualIdea || null,
-      ...(regenerated.format ? { format: regenerated.format } : {}),
-      status: "draft",
-    })
-    .eq("id", existingItem.id)
-    .eq("user_id", userId)
-    .select("*")
-    .single();
-
-  if (updateError || !updatedItem) {
-    logger.error("weekly-campaign: update regenerated item failed", {
-      error: updateError ?? "no row returned",
-    });
-    throw new GenerationError(
-      "internal_error",
-      500,
-      "Failed to save the regenerated card.",
-    );
-  }
-
-  if (parentCampaign) {
-    await adminClient
-      .from("campaigns")
-      .update({
-        input_tokens: (parentCampaign.input_tokens ?? 0) + aiUsage.inputTokens,
-        output_tokens: (parentCampaign.output_tokens ?? 0) + aiUsage.outputTokens,
-      })
-      .eq("id", parentCampaign.id)
-      .eq("user_id", userId);
-  }
-
-  await track("generation_completed", userId, {
+  const { resultId, remaining } = await persistCampaignOperation({
+    admin: adminClient,
+    userId,
+    requestId,
+    input,
+    limit: planLimits.maxGenerationsPerMonth,
     tool: "weekly-campaign-regenerate-item",
-    guest: false,
-  });
+    companyProfileId: profile?.id ?? null,
+    produce: async () => {
+      const context = profileToContext(profile);
+      const language: CampaignLanguage =
+        input.language ?? detectLanguage(`${existingItem.title} ${existingItem.body}`);
 
-  return {
-    item: updatedItem,
-    remaining: claimed.remaining,
-  };
+      try {
+        const aiResponse = await getProvider(providerName).generate({
+          systemPrompt: buildRegenerateItemSystemPrompt(language),
+          userPrompt: buildRegenerateItemUserPrompt({
+            context,
+            campaignGoal: parentCampaign?.goal ?? "",
+            dayNumber: existingItem.day_number,
+            channel: existingItem.channel,
+            format: existingItem.format,
+            currentTitle: existingItem.title,
+            currentBody: existingItem.body,
+            currentCta: existingItem.cta ?? "",
+            instruction: input.instruction,
+          }),
+          model,
+          maxTokens: appSettings.maxOutputTokens,
+          timeoutMs: remainingAiTime(aiDeadline, providerName),
+        });
+
+        logger.info("weekly-campaign: provider usage", {
+          requestId,
+          step: "regenerate",
+          provider: aiResponse.provider,
+          model: aiResponse.model,
+          ...aiResponse.usage,
+        });
+        const regenerated = parseAgentJson(
+          aiResponse.text,
+          RegeneratedCampaignItemOutputSchema,
+        );
+        return {
+          ...regenerated,
+          item_id: existingItem.id,
+          input_tokens: aiResponse.usage.inputTokens,
+          output_tokens: aiResponse.usage.outputTokens,
+        };
+      } catch (error) {
+        if (error instanceof AIProviderError) throw error;
+        logger.error("weekly-campaign: regenerate item failed", { error, requestId });
+        throw new GenerationError(
+          "generation_failed",
+          502,
+          "Failed to regenerate this card. Please try again.",
+        );
+      }
+    },
+  });
+  const { data: item, error } = await userClient
+    .from("campaign_items")
+    .select("*")
+    .eq("id", resultId)
+    .eq("user_id", userId)
+    .single();
+  if (error || !item) throw deliveryError(requestId, error);
+  return { item, remaining };
 }
 
 async function fetchRecentCampaignTopics(
@@ -477,10 +436,11 @@ async function fetchRecentCampaignTopics(
     query = query.is("campaigns.company_profile_id", null);
   }
 
-  const { data } = await query
+  const { data, error } = await query
     .order("created_at", { ascending: false })
     .limit(ANTI_REPETITION_LIMIT);
 
+  if (error) throw error;
   if (!Array.isArray(data)) return [];
   const seen = new Set<string>();
   const topics: string[] = [];
@@ -500,13 +460,14 @@ async function resolveProfileForCampaign(
   campaignProfileId: string | null,
 ): Promise<CompanyProfileRecord | null> {
   if (campaignProfileId) {
-    const { data } = await userClient
+    const { data, error } = await userClient
       .from("company_profiles")
       .select(COMPANY_PROFILE_SELECT)
       .eq("user_id", userId)
       .eq("id", campaignProfileId)
       .limit(1)
       .maybeSingle();
+    if (error) throw error;
     if (data) {
       return {
         ...data,
@@ -516,7 +477,7 @@ async function resolveProfileForCampaign(
       };
     }
   }
-  return getActiveCompanyProfile(userClient, userId);
+  return getActiveCompanyProfile(userClient, userId, undefined, true);
 }
 
 function profileToContext(profile: CompanyProfileRecord | null): CompanyContext | null {

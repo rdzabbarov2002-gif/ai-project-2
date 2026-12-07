@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -24,6 +24,8 @@ export function CampaignItemCard({
 }) {
   const t = useMessages();
   const router = useRouter();
+  // Reuse after an ambiguous network response. The server also binds it to the input.
+  const submissionId = useRef<string | null>(null);
   const { toast } = useToast();
 
   const [item, setItem] = useState<CampaignItemRow>(initialItem);
@@ -131,10 +133,12 @@ export function CampaignItemCard({
     }
 
     try {
+      submissionId.current ??= crypto.randomUUID();
       const response = await fetch("/api/agent/campaign/regenerate-item", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          submissionId: submissionId.current,
           itemId: item.id,
           ...(customInstruction && customInstruction.trim()
             ? { instruction: customInstruction.trim() }
@@ -155,6 +159,7 @@ export function CampaignItemCard({
         return;
       }
 
+      submissionId.current = null;
       setItem(payload.item);
       setTitleDraft(payload.item.title);
       setBodyDraft(payload.item.body);

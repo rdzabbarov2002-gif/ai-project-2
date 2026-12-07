@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   userClient: null as unknown,
   adminClient: null as unknown,
   rpc: vi.fn(),
+  payload: {} as Record<string, unknown>,
   generate: vi.fn(),
   track: vi.fn(async () => {}),
 }));
@@ -120,9 +121,11 @@ const step2RefinedPayload = {
 
 function setupSupabase(
   userOverrides: Record<string, (query: RecordedQuery) => FakeResult> = {},
-  adminOverrides: Record<string, (query: RecordedQuery) => FakeResult> = {},
 ) {
   const userDb = fakeSupabase({
+    campaigns: () => ({
+      data: { id: "saved-id", ...state.payload, campaign_items: state.payload.items },
+    }),
     subscriptions: () => ({ data: [{ plans: { slug: "pro" } }] }),
     plans: () => ({
       data: {
@@ -158,74 +161,29 @@ function setupSupabase(
     }),
     ...userOverrides,
   });
-
-  const adminDb = fakeSupabase({
-    campaigns: (query) => {
-      const insertArg = query.calls.find((c) => c[0] === "insert")?.[1] as
-        Record<string, unknown> | undefined;
-      return {
-        data: {
-          id: "22222222-2222-4222-8222-222222222222",
-          created_at: "2026-12-06T07:00:00Z",
-          updated_at: "2026-12-06T07:00:00Z",
-          ...insertArg,
-        },
-      };
-    },
-    campaign_items: (query) => {
-      const insertArg = query.calls.find((c) => c[0] === "insert")?.[1] as
-        Record<string, unknown>[] | undefined;
-      if (insertArg) {
-        return {
-          data: insertArg.map((row, idx) => ({
-            id: `33333333-3333-4333-8333-33333333333${idx}`,
-            client_comment: null,
-            created_at: "2026-12-06T07:00:00Z",
-            updated_at: "2026-12-06T07:00:00Z",
-            ...row,
-          })),
-        };
-      }
-      const updateArg = query.calls.find((c) => c[0] === "update")?.[1] as
-        Record<string, unknown> | undefined;
-      return {
-        data: {
-          id: "33333333-3333-4333-8333-333333333330",
-          campaign_id: "22222222-2222-4222-8222-222222222222",
-          user_id: "user-1",
-          day_number: 1,
-          channel: "instagram",
-          format: "Post",
-          status: "draft",
-          client_comment: null,
-          sort_order: 0,
-          created_at: "2026-12-06T07:00:00Z",
-          updated_at: "2026-12-06T07:05:00Z",
-          ...updateArg,
-        },
-      };
-    },
-    ...adminOverrides,
-  });
-
   state.userClient = userDb.client;
-  state.adminClient = adminDb.client;
-  return { userQueries: userDb.queries, adminQueries: adminDb.queries };
+  state.adminClient = {};
+  return { userQueries: userDb.queries };
 }
 
 describe("Weekly Campaign Agent", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    state.payload = {};
     state.user = { id: "user-1" };
-    state.rpc.mockImplementation(async (fn: string) => {
-      if (fn === "claim_generation_slot") return { data: 10, error: null };
-      if (fn === "release_generation_slot") return { data: 9, error: null };
+    state.rpc.mockImplementation(async (fn: string, args) => {
+      if (fn === "reserve_campaign_generation")
+        return { data: [{ state: "reserved", remaining: 19 }] };
+      if (fn === "save_campaign_generation") {
+        state.payload = args.p_payload;
+        return { data: "saved-id" };
+      }
       return { data: true, error: null };
     });
   });
 
   it("runs the 2-step Producer + Anti-AI Editor flow, isolates Brand Brain & anti-repetition topics in untrusted blocks, and sums tokens across both steps", async () => {
-    const { adminQueries } = setupSupabase();
+    setupSupabase();
 
     state.generate
       .mockResolvedValueOnce({
@@ -282,19 +240,14 @@ describe("Weekly Campaign Agent", () => {
     expect(step2Call.userPrompt).toContain("game-changer, synergy, DM for price");
 
     // Verify persisted campaign has refined title, editor notes, and summed tokens (420+380=800, 610+540=1150).
-    const campaignInsert = adminQueries.find((q) => q.table === "campaigns")!;
-    expect(campaignInsert.calls[0]).toEqual([
-      "insert",
-      expect.objectContaining({
-        user_id: "user-1",
-        company_profile_id: "11111111-1111-4111-8111-111111111111",
-        title: "Autumn Filter & Bundle Week",
-        days_count: 5,
-        editor_notes: step2RefinedPayload.editorNotes,
-        input_tokens: 800,
-        output_tokens: 1150,
-      }),
-    ]);
+    expect(state.payload).toMatchObject({
+      company_profile_id: "11111111-1111-4111-8111-111111111111",
+      title: "Autumn Filter & Bundle Week",
+      days_count: 5,
+      editor_notes: step2RefinedPayload.editorNotes,
+      input_tokens: 800,
+      output_tokens: 1150,
+    });
 
     expect(result.campaign.title).toBe("Autumn Filter & Bundle Week");
     expect(result.items).toHaveLength(5);
@@ -302,7 +255,7 @@ describe("Weekly Campaign Agent", () => {
       "First batch of autumn washed Ethiopia is on bar",
     );
     expect(state.rpc).not.toHaveBeenCalledWith(
-      "release_generation_slot",
+      "cancel_campaign_reservation",
       expect.anything(),
     );
   });
@@ -335,19 +288,20 @@ describe("Weekly Campaign Agent", () => {
     expect(result.campaign.input_tokens).toBe(400);
     expect(result.campaign.output_tokens).toBe(550);
     expect(state.rpc).not.toHaveBeenCalledWith(
-      "release_generation_slot",
+      "cancel_campaign_reservation",
       expect.anything(),
     );
   });
 
-  it("releases the reserved quota slot via releaseGenerationSlot when Step 1 fails", async () => {
-    const { adminQueries } = setupSupabase();
+  it("cancels its own reservation when the producer fails", async () => {
+    setupSupabase();
     const callOrder: string[] = [];
 
     state.rpc.mockImplementation(async (fn: string) => {
       callOrder.push(`rpc:${fn}`);
-      if (fn === "claim_generation_slot") return { data: 4, error: null };
-      if (fn === "release_generation_slot") return { data: 3, error: null };
+      if (fn === "reserve_campaign_generation")
+        return { data: [{ state: "reserved", remaining: 16 }] };
+      if (fn === "cancel_campaign_reservation") return { data: 3, error: null };
       return { data: true, error: null };
     });
 
@@ -366,12 +320,14 @@ describe("Weekly Campaign Agent", () => {
 
     expect(callOrder).toEqual([
       "rpc:take_rate_limit",
-      "rpc:claim_generation_slot",
+      "rpc:reserve_campaign_generation",
       "ai:step1",
-      "rpc:release_generation_slot",
+      "rpc:cancel_campaign_reservation",
     ]);
     expect(state.generate).toHaveBeenCalledTimes(1);
-    expect(adminQueries.find((q) => q.table === "campaigns")).toBeUndefined();
+    expect(state.rpc.mock.calls.some(([fn]) => fn === "save_campaign_generation")).toBe(
+      false,
+    );
   });
 
   it("rejects malformed JSON and schema violations with ZodError (and releases quota if returned by Step 1)", async () => {
@@ -427,37 +383,198 @@ describe("Weekly Campaign Agent", () => {
     ).rejects.toBeInstanceOf(GenerationError);
 
     expect(state.rpc).toHaveBeenCalledWith(
-      "release_generation_slot",
-      expect.objectContaining({ p_user_id: "user-1" }),
+      "cancel_campaign_reservation",
+      expect.objectContaining({ p_attempt_id: expect.any(String) }),
     );
+  });
+
+  const newUserInput = { goal: "Запуск кофейни", language: "ru", daysCount: 5 };
+  const producer = {
+    text: JSON.stringify(step1DraftPayload),
+    provider: "openai",
+    model: "mock",
+    usage: { inputTokens: 12, outputTokens: 24 },
+  };
+  const noProfiles = {
+    company_profiles: () => ({ data: null }),
+    campaign_items: () => ({ data: [] }),
+  };
+
+  it("saves the Russian request without a company profile when editor and completion analytics fail", async () => {
+    setupSupabase(noProfiles);
+    state.generate
+      .mockResolvedValueOnce(producer)
+      .mockRejectedValueOnce(new Error("editor timeout"));
+    state.track.mockRejectedValueOnce(new Error("analytics unavailable"));
+    const result = await runWeeklyCampaignAgent(newUserInput);
+    expect(result.campaign).toMatchObject({
+      goal: "Запуск кофейни",
+      company_profile_id: null,
+    });
+    expect(result.items).toHaveLength(5);
+    expect(state.rpc.mock.calls.map(([fn]) => fn)).toEqual([
+      "take_rate_limit",
+      "reserve_campaign_generation",
+      "save_campaign_generation",
+    ]);
+  });
+
+  it("separates a profile-less submission from a retry after selecting a profile", async () => {
+    const selectedProfile = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "New client",
+    };
+    let profile: typeof selectedProfile | null = null;
+    const { userQueries } = setupSupabase({
+      ...noProfiles,
+      company_profiles: () => ({ data: profile }),
+    });
+    const input = { ...newUserInput, submissionId: crypto.randomUUID() };
+    let firstRequestKey: string | undefined;
+    state.rpc.mockImplementation(async (fn: string, args) => {
+      if (fn === "reserve_campaign_generation") {
+        if (args.p_request_key === firstRequestKey) {
+          return { data: [{ state: "saved", result_id: "saved-id", remaining: 19 }] };
+        }
+        firstRequestKey ??= args.p_request_key;
+        return { data: [{ state: "reserved", remaining: 19 }] };
+      }
+      if (fn === "save_campaign_generation") {
+        state.payload = args.p_payload;
+        return { data: "saved-id" };
+      }
+      return { data: true };
+    });
+    const editor = { ...producer, text: JSON.stringify(step2RefinedPayload) };
+    state.generate
+      .mockResolvedValueOnce(producer)
+      .mockResolvedValueOnce(editor)
+      .mockResolvedValueOnce(producer)
+      .mockResolvedValueOnce(editor);
+
+    // The first result was committed while no company profile existed.
+    await runWeeklyCampaignAgent(input);
+    expect(state.payload.company_profile_id).toBeNull();
+    profile = selectedProfile;
+
+    const result = await runWeeklyCampaignAgent(input);
+    expect(result.campaign.company_profile_id).toBe(selectedProfile.id);
+    expect(state.generate).toHaveBeenCalledTimes(4);
+    for (const [prompt] of state.generate.mock.calls.slice(2)) {
+      expect(prompt.userPrompt).toContain("- Company name: New client");
+    }
+    expect(
+      userQueries.filter((query) => query.table === "company_profiles"),
+    ).toHaveLength(2);
+  });
+
+  it("stops before reserving quota or calling the provider if profile lookup fails", async () => {
+    setupSupabase({ company_profiles: () => ({ error: { message: "context error" } }) });
+    await expect(runWeeklyCampaignAgent(newUserInput)).rejects.toMatchObject({
+      message: "context error",
+    });
+    expect(state.generate).not.toHaveBeenCalled();
+    expect(state.rpc.mock.calls.map(([fn]) => fn)).toEqual(["take_rate_limit"]);
+  });
+
+  it.each(["campaign", "regenerated card"])(
+    "cancels after a %s save error and keeps the database message private",
+    async (operation) => {
+      const itemId = "33333333-3333-4333-8333-333333333330";
+      setupSupabase({
+        ...noProfiles,
+        campaign_items: () => ({
+          data:
+            operation === "campaign"
+              ? []
+              : {
+                  id: itemId,
+                  title: "original",
+                  body: "body",
+                  channel: "instagram",
+                  format: "Post",
+                  day_number: 1,
+                },
+        }),
+      });
+      state.rpc.mockImplementation(async (fn: string) => {
+        if (fn === "reserve_campaign_generation")
+          return { data: [{ state: "reserved", remaining: 19 }] };
+        if (fn === "save_campaign_generation")
+          return { error: { code: "42501", message: "permission denied for table" } };
+        return { data: true };
+      });
+      state.generate
+        .mockResolvedValueOnce(
+          operation === "campaign"
+            ? producer
+            : { ...producer, text: JSON.stringify(step1DraftPayload.items[0]) },
+        )
+        .mockRejectedValueOnce(new Error("editor"));
+      const run =
+        operation === "campaign"
+          ? runWeeklyCampaignAgent(newUserInput)
+          : regenerateCampaignItem({ itemId });
+      await expect(run).rejects.toMatchObject({
+        code: "campaign_save_failed",
+        message: expect.not.stringContaining("permission denied"),
+      });
+      const attempt = state.rpc.mock.calls.find(
+        ([fn]) => fn === "reserve_campaign_generation",
+      )![1].p_attempt_id;
+      expect(state.rpc).toHaveBeenLastCalledWith("cancel_campaign_reservation", {
+        p_attempt_id: attempt,
+      });
+    },
+  );
+
+  it("keeps the charge if reading the committed result for delivery fails", async () => {
+    setupSupabase({
+      ...noProfiles,
+      campaigns: () => ({ error: { message: "delivery read failed" } }),
+    });
+    state.generate
+      .mockResolvedValueOnce(producer)
+      .mockRejectedValueOnce(new Error("editor"));
+    await expect(runWeeklyCampaignAgent(newUserInput)).rejects.toMatchObject({
+      code: "campaign_delivery_failed",
+    });
+    expect(state.rpc.mock.calls.map(([fn]) => fn)).toEqual([
+      "take_rate_limit",
+      "reserve_campaign_generation",
+      "save_campaign_generation",
+    ]);
   });
 
   it("regenerates a single campaign card with optional user instruction and active Brand Brain", async () => {
     setupSupabase({
-      campaign_items: () => ({
-        data: {
-          id: "33333333-3333-4333-8333-333333333330",
-          campaign_id: "22222222-2222-4222-8222-222222222222",
-          user_id: "user-1",
-          day_number: 1,
-          channel: "instagram",
-          format: "Post",
-          title: "Old title",
-          body: "Old body",
-          cta: "Old CTA",
-          visual_idea: "Old visual",
-          status: "approved",
-          sort_order: 0,
-          campaigns: {
-            id: "22222222-2222-4222-8222-222222222222",
-            title: "Autumn Week",
-            goal: "Drive morning traffic",
-            company_profile_id: "11111111-1111-4111-8111-111111111111",
-            input_tokens: 800,
-            output_tokens: 1150,
-          },
-        },
-      }),
+      campaign_items: (query) =>
+        query.calls[0]?.[1] === "*"
+          ? { data: { ...state.payload, status: "draft" } }
+          : {
+              data: {
+                id: "33333333-3333-4333-8333-333333333330",
+                campaign_id: "22222222-2222-4222-8222-222222222222",
+                user_id: "user-1",
+                day_number: 1,
+                channel: "instagram",
+                format: "Post",
+                title: "Old title",
+                body: "Old body",
+                cta: "Old CTA",
+                visual_idea: "Old visual",
+                status: "approved",
+                sort_order: 0,
+                campaigns: {
+                  id: "22222222-2222-4222-8222-222222222222",
+                  title: "Autumn Week",
+                  goal: "Drive morning traffic",
+                  company_profile_id: "11111111-1111-4111-8111-111111111111",
+                  input_tokens: 800,
+                  output_tokens: 1150,
+                },
+              },
+            },
     });
 
     state.generate.mockResolvedValueOnce({

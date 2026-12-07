@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import clsx from "clsx";
 import { Card } from "@/components/ui/Card";
@@ -21,6 +21,8 @@ export function CampaignGeneratorForm({
 }) {
   const t = useMessages();
   const router = useRouter();
+  // Reuse after an ambiguous network response. The server also binds it to the input.
+  const submissionId = useRef<string | null>(null);
   const [goal, setGoal] = useState(initialGoal);
   const [daysCount, setDaysCount] = useState<CampaignDaysCount>(7);
   const [language, setLanguage] = useState<CampaignLanguage>(defaultLanguage);
@@ -58,10 +60,12 @@ export function CampaignGeneratorForm({
     setError(null);
     setLoading(true);
     try {
+      submissionId.current ??= crypto.randomUUID();
       const response = await fetch("/api/agent/campaign", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          submissionId: submissionId.current,
           goal: trimmedGoal,
           daysCount,
           language,
@@ -80,6 +84,7 @@ export function CampaignGeneratorForm({
         return;
       }
 
+      submissionId.current = null;
       router.push(`/campaigns/${payload.campaignId}`);
       router.refresh();
     } catch {

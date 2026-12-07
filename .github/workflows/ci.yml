@@ -66,8 +66,15 @@ jobs:
       - name: Start Postgres (applies every migration to an empty database)
         run: $SUPABASE db start
 
-      - name: Reset from scratch
-        run: $SUPABASE db reset
+      # Local Supabase can give service_role implicit privileges. Exercise the
+      # upgrade from 0031 with those privileges absent on the affected objects.
+      - name: Reset and exercise the restricted campaign migration path
+        run: |
+          $SUPABASE db reset --version 0031
+          docker exec supabase_db_ai-marketing-workspace psql -U postgres -v ON_ERROR_STOP=1 -c "
+            revoke all on public.campaigns, public.campaign_items, public.rate_limit_events from service_role;
+            revoke all on sequence public.rate_limit_events_id_seq from service_role;"
+          $SUPABASE migration up --local
 
       - name: RLS and privilege tests
         run: $SUPABASE test db

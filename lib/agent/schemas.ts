@@ -18,6 +18,7 @@ export const CampaignDaysCountSchema = z.union([z.literal(5), z.literal(7)]);
 export type CampaignDaysCount = z.infer<typeof CampaignDaysCountSchema>;
 
 export const WeeklyCampaignInputSchema = z.object({
+  submissionId: z.string().uuid().optional(),
   goal: z.string().trim().min(1).max(1500),
   daysCount: CampaignDaysCountSchema,
   channels: z.array(z.string().trim().min(1).max(50)).max(10).optional(),
@@ -50,6 +51,7 @@ export const CampaignEditorOutputSchema = z.object({
 export type CampaignEditorOutput = z.infer<typeof CampaignEditorOutputSchema>;
 
 export const RegenerateCampaignItemInputSchema = z.object({
+  submissionId: z.string().uuid().optional(),
   itemId: z.string().uuid(),
   instruction: z.string().trim().max(2000).optional(),
   language: CampaignLanguageSchema.optional(),

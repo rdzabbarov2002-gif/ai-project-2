@@ -62,6 +62,25 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"campaign_reservations": {
+                  Row: {
+                    "attempt_id": string,"expires_at": string,"period_start": string,"remaining": number | null,"request_key": string,"result_id": string | null,"user_id": string
+                  }
+                  Insert: {
+                    "attempt_id": string,"expires_at"?: string,"period_start": string,"remaining"?: number | null,"request_key": string,"result_id"?: string | null,"user_id": string
+                  }
+                  Update: {
+                    "attempt_id"?: string,"expires_at"?: string,"period_start"?: string,"remaining"?: number | null,"request_key"?: string,"result_id"?: string | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "campaign_reservations_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "users"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"campaigns": {
                   Row: {
                     "ai_model": string | null,"ai_provider": string | null,"company_profile_id": string | null,"created_at": string,"days_count": number,"editor_notes": string | null,"goal": string,"id": string,"input_tokens": number | null,"output_tokens": number | null,"share_enabled": boolean,"share_expires_at": string | null,"share_token": string | null,"status": string,"title": string,"updated_at": string,"user_id": string
@@ -334,7 +353,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "claim_generation_slot":
+            "cancel_campaign_reservation":
+{ Args: { "p_attempt_id": string }; Returns: undefined
+                           },
+"claim_generation_slot":
 { Args: { "p_limit"?: number,"p_period_end": string,"p_period_start": string,"p_user_id": string }; Returns: number
                            },
 "increment_usage_counter":
@@ -369,8 +391,19 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"purge_campaign_reservations":
+{ Args: { "p_user_id"?: string }; Returns: undefined
+                           },
 "release_generation_slot":
 { Args: { "p_period_start": string,"p_user_id": string }; Returns: number
+                           },
+"reserve_campaign_generation":
+{ Args: { "p_attempt_id": string,"p_limit"?: number,"p_period_end": string,"p_period_start": string,"p_request_key": string,"p_user_id": string }; Returns: {
+              "remaining": number,"result_id": string,"state": string
+            }[]
+                           },
+"save_campaign_generation":
+{ Args: { "p_attempt_id": string,"p_payload": Json }; Returns: string
                            },
 "take_rate_limit":
 { Args: { "p_max": number,"p_subject": string,"p_window_seconds": number }; Returns: boolean
