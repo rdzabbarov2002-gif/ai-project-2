@@ -14,16 +14,19 @@ export async function persistCampaignOperation(params: {
   userId: string;
   requestId: string;
   input: { submissionId?: string };
+  companyProfileId: string | null;
   limit: number | null;
   tool: string;
   properties?: Record<string, unknown>;
   produce: () => Promise<Json>;
 }) {
-  const { admin, userId, requestId, input, limit, tool } = params;
+  const { admin, userId, requestId, input, companyProfileId, limit, tool } = params;
   const attempt = { p_attempt_id: requestId };
   const period = currentMonthPeriod();
   const key = createHash("sha256")
-    .update(JSON.stringify([tool, input.submissionId ?? requestId, input]))
+    .update(
+      JSON.stringify([tool, input.submissionId ?? requestId, input, companyProfileId]),
+    )
     .digest("hex");
 
   let resultId: string;

@@ -107,6 +107,16 @@ export async function runWeeklyCampaignAgent(
   const planLimits = await resolvePlanLimits(userClient, { type: "user", userId });
   const { providerName, model } = selectProviderAndModel(planLimits);
 
+  // Resolve the profile before looking up a receipt. Use this same snapshot
+  // for the request key, prompts, recent topics and saved campaign.
+  const activeProfile = await getActiveCompanyProfile(
+    userClient,
+    userId,
+    undefined,
+    true,
+  );
+  const companyProfileId = activeProfile?.id ?? null;
+
   const { resultId, remaining } = await persistCampaignOperation({
     admin: adminClient,
     userId,
@@ -114,6 +124,7 @@ export async function runWeeklyCampaignAgent(
     input,
     limit: planLimits.maxGenerationsPerMonth,
     tool: "weekly-campaign-agent",
+    companyProfileId,
     properties: { daysCount: input.daysCount },
     produce: async () => {
       let step1Draft: CampaignDraft;
@@ -122,17 +133,11 @@ export async function runWeeklyCampaignAgent(
       let totalInputTokens = 0;
       let totalOutputTokens = 0;
 
-      const activeProfile = await getActiveCompanyProfile(
-        userClient,
-        userId,
-        undefined,
-        true,
-      );
       const companyContext = profileToContext(activeProfile);
       const recentTopics = await fetchRecentCampaignTopics(
         userClient,
         userId,
-        activeProfile?.id ?? null,
+        companyProfileId,
       );
 
       try {
@@ -214,7 +219,7 @@ export async function runWeeklyCampaignAgent(
       }
 
       return {
-        company_profile_id: activeProfile?.id ?? null,
+        company_profile_id: companyProfileId,
         title: finalTitle,
         goal: input.goal,
         days_count: input.daysCount,
@@ -339,6 +344,12 @@ export async function regenerateCampaignItem(
   const planLimits = await resolvePlanLimits(userClient, { type: "user", userId });
   const { providerName, model } = selectProviderAndModel(planLimits);
 
+  const profile = await resolveProfileForCampaign(
+    userClient,
+    userId,
+    parentCampaign?.company_profile_id ?? null,
+  );
+
   const { resultId, remaining } = await persistCampaignOperation({
     admin: adminClient,
     userId,
@@ -346,12 +357,8 @@ export async function regenerateCampaignItem(
     input,
     limit: planLimits.maxGenerationsPerMonth,
     tool: "weekly-campaign-regenerate-item",
+    companyProfileId: profile?.id ?? null,
     produce: async () => {
-      const profile = await resolveProfileForCampaign(
-        userClient,
-        userId,
-        parentCampaign?.company_profile_id ?? null,
-      );
       const context = profileToContext(profile);
       const language: CampaignLanguage =
         input.language ?? detectLanguage(`${existingItem.title} ${existingItem.body}`);

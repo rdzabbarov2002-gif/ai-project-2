@@ -419,15 +419,62 @@ describe("Weekly Campaign Agent", () => {
     ]);
   });
 
-  it("cancels on a profile query error before calling the provider", async () => {
+  it("separates a profile-less submission from a retry after selecting a profile", async () => {
+    const selectedProfile = {
+      id: "11111111-1111-4111-8111-111111111111",
+      name: "New client",
+    };
+    let profile: typeof selectedProfile | null = null;
+    const { userQueries } = setupSupabase({
+      ...noProfiles,
+      company_profiles: () => ({ data: profile }),
+    });
+    const input = { ...newUserInput, submissionId: crypto.randomUUID() };
+    let firstRequestKey: string | undefined;
+    state.rpc.mockImplementation(async (fn: string, args) => {
+      if (fn === "reserve_campaign_generation") {
+        if (args.p_request_key === firstRequestKey) {
+          return { data: [{ state: "saved", result_id: "saved-id", remaining: 19 }] };
+        }
+        firstRequestKey ??= args.p_request_key;
+        return { data: [{ state: "reserved", remaining: 19 }] };
+      }
+      if (fn === "save_campaign_generation") {
+        state.payload = args.p_payload;
+        return { data: "saved-id" };
+      }
+      return { data: true };
+    });
+    const editor = { ...producer, text: JSON.stringify(step2RefinedPayload) };
+    state.generate
+      .mockResolvedValueOnce(producer)
+      .mockResolvedValueOnce(editor)
+      .mockResolvedValueOnce(producer)
+      .mockResolvedValueOnce(editor);
+
+    // The first result was committed while no company profile existed.
+    await runWeeklyCampaignAgent(input);
+    expect(state.payload.company_profile_id).toBeNull();
+    profile = selectedProfile;
+
+    const result = await runWeeklyCampaignAgent(input);
+    expect(result.campaign.company_profile_id).toBe(selectedProfile.id);
+    expect(state.generate).toHaveBeenCalledTimes(4);
+    for (const [prompt] of state.generate.mock.calls.slice(2)) {
+      expect(prompt.userPrompt).toContain("- Company name: New client");
+    }
+    expect(
+      userQueries.filter((query) => query.table === "company_profiles"),
+    ).toHaveLength(2);
+  });
+
+  it("stops before reserving quota or calling the provider if profile lookup fails", async () => {
     setupSupabase({ company_profiles: () => ({ error: { message: "context error" } }) });
     await expect(runWeeklyCampaignAgent(newUserInput)).rejects.toMatchObject({
       message: "context error",
     });
     expect(state.generate).not.toHaveBeenCalled();
-    expect(state.rpc).toHaveBeenLastCalledWith("cancel_campaign_reservation", {
-      p_attempt_id: expect.any(String),
-    });
+    expect(state.rpc.mock.calls.map(([fn]) => fn)).toEqual(["take_rate_limit"]);
   });
 
   it.each(["campaign", "regenerated card"])(
