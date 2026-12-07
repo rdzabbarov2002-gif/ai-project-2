@@ -65,6 +65,17 @@ select is((select input_tokens + output_tokens from public.campaigns where id = 
   'regeneration adds provider tokens to the campaign');
 select is(pg_temp.reserve('other',9),'limited','stale cancel cannot refund a replacement worker');
 
+-- The existing approval flow must also work with only the explicit server grants.
+select lives_ok(format('update public.campaigns set share_token = %L, share_enabled = true,
+  share_expires_at = now() + interval ''1 day'', status = ''in_review'' where id = %L',
+  repeat('a',48), :'campaign_id'), 'service role can enable an approval link');
+select lives_ok(format('update public.campaign_items set status = ''changes_requested'',
+  client_comment = ''Please shorten'' where id = %L', :'card_id'),
+  'service role can save a public review');
+select lives_ok(format('update public.campaigns set share_token = null, share_enabled = false,
+  share_expires_at = null, status = ''draft'' where id = %L', :'campaign_id'),
+  'service role can revoke an approval link');
+
 -- Nightly cleanup is idempotent, including across a month boundary.
 select state from public.reserve_campaign_generation('aaaaaaaa-0000-4000-8000-000000003200',
   'jan',pg_temp.attempt(10),'2027-01-01','2027-02-01',2);

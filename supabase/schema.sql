@@ -1358,3 +1358,11 @@ grant execute on function public.reserve_campaign_generation(uuid,text,uuid,date
   public.save_campaign_generation(uuid,jsonb), public.cancel_campaign_reservation(uuid),
   public.purge_campaign_reservations(uuid) to service_role;
 
+-- ---------- migrations/0033_campaign_approval_service_grants.sql ----------
+-- Public approval links use the server client to write these fields after
+-- checking the token and campaign scope. Keep this path working when public
+-- tables do not inherit grants for service_role.
+grant update (status, share_token, share_enabled, share_expires_at)
+  on public.campaigns to service_role;
+grant update (client_comment) on public.campaign_items to service_role;
+
